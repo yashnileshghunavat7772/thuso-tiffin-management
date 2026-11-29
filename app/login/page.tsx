@@ -23,8 +23,8 @@ function LoginPageInner() {
   const redirectUrl = searchParams.get("redirect") || "";
 
   const [loginType, setLoginType] = useState<"admin" | "customer">("admin");
-  const [phone, setPhone] = useState<string>("7875732006");
-  const [password, setPassword] = useState<string>("yasht007");
+  const [phone, setPhone] = useState<string>("");
+  const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,13 +32,8 @@ function LoginPageInner() {
   const handleTabSwitch = (type: "admin" | "customer") => {
     setLoginType(type);
     setError(null);
-    if (type === "admin") {
-      setPhone("7875732006");
-      setPassword("yasht007");
-    } else {
-      setPhone("");
-      setPassword("");
-    }
+    setPhone("");
+    setPassword("");
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -175,7 +170,7 @@ function LoginPageInner() {
               <input
                 type="tel"
                 required
-                placeholder={loginType === "admin" ? "7875732006" : "e.g. 9823011223"}
+                placeholder="Enter 10-digit mobile number"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-stone-200 text-stone-900 font-medium focus:outline-none focus:border-amber-500 bg-white"
@@ -187,11 +182,6 @@ function LoginPageInner() {
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block font-bold text-stone-700 text-xs">Password *</label>
-              {loginType === "customer" && (
-                <span className="text-[11px] text-stone-400">
-                  (Default: your 10-digit phone)
-                </span>
-              )}
             </div>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-stone-400">
@@ -231,16 +221,16 @@ function LoginPageInner() {
           </button>
         </form>
 
-        {/* Quick Demo Assist */}
+        {/* Security / Help Note */}
         <div className="pt-2 border-t border-stone-100 text-center">
           <p className="text-[11px] text-stone-400 leading-relaxed">
             {loginType === "admin" ? (
               <span>
-                Business Credentials: Phone <strong className="text-stone-700">7875732006</strong>, Password <strong className="text-stone-700">yasht007</strong>
+                Authorized personnel only. Enter your registered business mobile ID and password to sign in.
               </span>
             ) : (
               <span>
-                Customer Credentials: Enter any registered customer mobile (e.g. <strong className="text-stone-700">9823011223</strong> / <strong className="text-stone-700">9875892210</strong>) with password <strong className="text-stone-700">rahul123</strong> or <strong className="text-stone-700">amit123</strong>.
+                Enter your registered 10-digit mobile number and password to access your personal meal portal.
               </span>
             )}
           </p>
