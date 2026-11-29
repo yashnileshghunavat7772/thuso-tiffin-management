@@ -51,6 +51,7 @@ export interface Customer {
   customer_number: string;
   name: string;
   phone: string;
+  password?: string;
   email?: string;
   address: string;
   company?: string;
@@ -59,6 +60,16 @@ export interface Customer {
   join_date: string; // YYYY-MM-DD
   created_at: string;
   updated_at: string;
+}
+
+export type UserRole = "admin" | "customer";
+
+export interface AuthSession {
+  userId: string;
+  role: UserRole;
+  phone: string;
+  name: string;
+  customerId?: string;
 }
 
 export interface Subscription {

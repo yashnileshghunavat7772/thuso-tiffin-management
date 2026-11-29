@@ -1,5 +1,17 @@
 import Link from "next/link";
-import { Utensils, ShieldCheck, UserCheck, Calendar, Receipt, ChevronRight, Sparkles, Smartphone, CheckCircle2 } from "lucide-react";
+import {
+  Utensils,
+  ShieldCheck,
+  UserCheck,
+  Calendar,
+  Receipt,
+  ChevronRight,
+  Sparkles,
+  Smartphone,
+  CheckCircle2,
+  Lock,
+  LogIn,
+} from "lucide-react";
 
 export default function HomePage() {
   return (
@@ -25,7 +37,14 @@ export default function HomePage() {
             </div>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <Link
+              href="/login"
+              className="px-3 py-1.5 text-xs sm:text-sm font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 rounded-lg transition-colors flex items-center gap-1.5 shadow-2xs"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Login</span>
+            </Link>
             <Link
               href="/customer/dashboard"
               className="px-3.5 py-1.5 text-xs sm:text-sm font-medium text-stone-700 hover:text-thuso-700 bg-stone-100 hover:bg-stone-200/70 rounded-lg transition-colors"
@@ -88,19 +107,20 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="mt-8 flex items-center gap-3">
+              <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <Link
-                  href="/admin/daily-register"
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white font-medium text-sm transition-all shadow-sm shadow-thuso-600/20"
+                  href="/login"
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white font-bold text-xs sm:text-sm transition-all shadow-sm shadow-thuso-600/20"
                 >
-                  <span>Open Daily Register</span>
-                  <ChevronRight className="w-4 h-4" />
+                  <ShieldCheck className="w-4 h-4 text-amber-300" />
+                  <span>Business Login</span>
+                  <ChevronRight className="w-4 h-4 ml-auto sm:ml-0" />
                 </Link>
                 <Link
-                  href="/admin/dashboard"
-                  className="px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-50 font-medium text-sm transition-colors"
+                  href="/admin/daily-register"
+                  className="px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-50 font-semibold text-xs sm:text-sm text-center transition-colors"
                 >
-                  Overview
+                  Daily Register
                 </Link>
               </div>
             </div>
@@ -136,19 +156,20 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="mt-8 flex items-center gap-3">
+              <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <Link
-                  href="/customer/dashboard"
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-medium text-sm transition-all shadow-sm"
+                  href="/login"
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-black text-white font-bold text-xs sm:text-sm transition-all shadow-sm"
                 >
-                  <span>Open Customer View</span>
-                  <ChevronRight className="w-4 h-4" />
+                  <UserCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Customer Login</span>
+                  <ChevronRight className="w-4 h-4 ml-auto sm:ml-0" />
                 </Link>
                 <Link
-                  href="/customer/calendar"
-                  className="px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-50 font-medium text-sm transition-colors"
+                  href="/customer/dashboard"
+                  className="px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-50 font-semibold text-xs sm:text-sm text-center transition-colors"
                 >
-                  Calendar
+                  Live View
                 </Link>
               </div>
             </div>

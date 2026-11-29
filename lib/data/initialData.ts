@@ -37,7 +37,8 @@ export const initialCustomers: Customer[] = [
     id: "cust-001",
     customer_number: "THU-001",
     name: "Rahul",
-    phone: "+91 98230 11223",
+    phone: "9823011223",
+    password: "rahul123",
     email: "rahul@example.com",
     address: "Flat 402, Sunshine Heights, FC Road, Pune - 411004",
     company: "Infosys Tech Park",
@@ -52,6 +53,7 @@ export const initialCustomers: Customer[] = [
     customer_number: "THU-002",
     name: "Amit Sharma",
     phone: "9875892210",
+    password: "amit123",
     email: "amit.sharma@example.com",
     address: "Flat 304, Sunrise Residency, Wagholi, Pune – 412207",
     company: "Zomato HQ",
@@ -65,7 +67,8 @@ export const initialCustomers: Customer[] = [
     id: "cust-003",
     customer_number: "THU-003",
     name: "Sneha",
-    phone: "+91 98760 99881",
+    phone: "9876099881",
+    password: "sneha123",
     email: "sneha@example.com",
     address: "B-12, Green Acres Society, Aundh, Pune - 411007",
     company: "Cognizant",
@@ -79,7 +82,8 @@ export const initialCustomers: Customer[] = [
     id: "cust-004",
     customer_number: "THU-004",
     name: "Priya Patel",
-    phone: "+91 97654 32110",
+    phone: "9765432110",
+    password: "priya123",
     email: "priya.p@example.com",
     address: "Tower 3, Apt 1104, Blue Ridge, Hinjawadi Phase 1, Pune",
     company: "Wipro Technologies",
@@ -93,7 +97,8 @@ export const initialCustomers: Customer[] = [
     id: "cust-005",
     customer_number: "THU-005",
     name: "Ramesh Sharma",
-    phone: "+91 98901 77665",
+    phone: "9890177665",
+    password: "ramesh123",
     email: "ramesh.s@example.com",
     address: "Flat 101, Om Residency, Baner Road, Pune - 411045",
     company: "TCS Hinjawadi",
@@ -107,7 +112,8 @@ export const initialCustomers: Customer[] = [
     id: "cust-006",
     customer_number: "THU-006",
     name: "Neha Kulkarni",
-    phone: "+91 98555 12344",
+    phone: "9855512344",
+    password: "neha123",
     email: "neha.k@example.com",
     address: "Row House 7, Silver Oak, Koregaon Park, Pune - 411001",
     company: "Symbiosis Institute",
@@ -224,271 +230,9 @@ export const initialSubscriptions: Subscription[] = [
   },
 ];
 
-function generateDailyPollDeliveries(): DeliveryRecord[] {
-  const records: DeliveryRecord[] = [];
-
-  // Generate historical poll records for Nov 1 to 28
-  for (let day = 1; day <= 28; day++) {
-    const dayStr = day < 10 ? `0${day}` : `${day}`;
-    const dateStr = `2026-11-${dayStr}`;
-
-    // For Rahul (cust-001): ordered mostly, took 22 lunches, 18 dinners
-    if (day % 4 !== 0) {
-      records.push({
-        id: `del-001-${dateStr}-l`,
-        customer_id: "cust-001",
-        subscription_id: "sub-001",
-        delivery_date: dateStr,
-        meal_type: "lunch",
-        status: "delivered",
-        quantity: 1,
-        price: 60,
-        notes: "Voted Yes in WhatsApp poll",
-        created_at: `${dateStr}T10:00:00Z`,
-        updated_at: `${dateStr}T13:00:00Z`,
-      });
-    } else {
-      records.push({
-        id: `del-001-${dateStr}-l`,
-        customer_id: "cust-001",
-        subscription_id: "sub-001",
-        delivery_date: dateStr,
-        meal_type: "lunch",
-        status: "no_meal",
-        quantity: 0,
-        price: 0,
-        notes: "Voted No (Out of station)",
-        created_at: `${dateStr}T10:00:00Z`,
-        updated_at: `${dateStr}T10:00:00Z`,
-      });
-    }
-
-    if (day % 3 !== 0) {
-      records.push({
-        id: `del-001-${dateStr}-d`,
-        customer_id: "cust-001",
-        subscription_id: "sub-001",
-        delivery_date: dateStr,
-        meal_type: "dinner",
-        status: "delivered",
-        quantity: 1,
-        price: 60,
-        notes: "Voted Yes in WhatsApp poll",
-        created_at: `${dateStr}T17:00:00Z`,
-        updated_at: `${dateStr}T20:30:00Z`,
-      });
-    } else {
-      records.push({
-        id: `del-001-${dateStr}-d`,
-        customer_id: "cust-001",
-        subscription_id: "sub-001",
-        delivery_date: dateStr,
-        meal_type: "dinner",
-        status: "no_meal",
-        quantity: 0,
-        price: 0,
-        notes: "Voted No",
-        created_at: `${dateStr}T17:00:00Z`,
-        updated_at: `${dateStr}T17:00:00Z`,
-      });
-    }
-
-    // Amit (cust-002)
-    records.push({
-      id: `del-002-${dateStr}-l`,
-      customer_id: "cust-002",
-      subscription_id: "sub-002",
-      delivery_date: dateStr,
-      meal_type: "lunch",
-      status: day % 2 === 0 ? "delivered" : "no_meal",
-      quantity: day % 2 === 0 ? 1 : 0,
-      price: day % 2 === 0 ? 60 : 0,
-      created_at: `${dateStr}T10:00:00Z`,
-      updated_at: `${dateStr}T13:00:00Z`,
-    });
-
-    records.push({
-      id: `del-002-${dateStr}-d`,
-      customer_id: "cust-002",
-      subscription_id: "sub-002",
-      delivery_date: dateStr,
-      meal_type: "dinner",
-      status: "delivered",
-      quantity: 1,
-      price: 60,
-      created_at: `${dateStr}T17:00:00Z`,
-      updated_at: `${dateStr}T20:30:00Z`,
-    });
-
-    // Sneha (cust-003)
-    records.push({
-      id: `del-003-${dateStr}-l`,
-      customer_id: "cust-003",
-      subscription_id: "sub-003",
-      delivery_date: dateStr,
-      meal_type: "lunch",
-      status: "delivered",
-      quantity: 1,
-      price: 60,
-      created_at: `${dateStr}T10:00:00Z`,
-      updated_at: `${dateStr}T13:00:00Z`,
-    });
-
-    records.push({
-      id: `del-003-${dateStr}-d`,
-      customer_id: "cust-003",
-      subscription_id: "sub-003",
-      delivery_date: dateStr,
-      meal_type: "dinner",
-      status: "delivered",
-      quantity: 1,
-      price: 60,
-      created_at: `${dateStr}T17:00:00Z`,
-      updated_at: `${dateStr}T20:30:00Z`,
-    });
-  }
-
-  // -------------------------------------------------------------
-  // TODAY: 29 NOVEMBER 2026 (EXACT MATCH FOR USER'S WHATSAPP POLL!)
-  // -------------------------------------------------------------
-  // Lunch:
-  // Rahul: Yes (Delivered)
-  // Amit: No (No Tiffin)
-  // Sneha: Yes (Delivered)
-  // Total Lunch = 2 tiffins (+ others if any)
-  records.push({
-    id: "del-001-2026-11-29-l",
-    customer_id: "cust-001",
-    subscription_id: "sub-001",
-    delivery_date: "2026-11-29",
-    meal_type: "lunch",
-    status: "delivered",
-    quantity: 1,
-    price: 60,
-    notes: "WhatsApp Poll: YES",
-    created_at: "2026-11-29T10:00:00Z",
-    updated_at: "2026-11-29T13:00:00Z",
-  });
-
-  records.push({
-    id: "del-002-2026-11-29-l",
-    customer_id: "cust-002",
-    subscription_id: "sub-002",
-    delivery_date: "2026-11-29",
-    meal_type: "lunch",
-    status: "no_meal",
-    quantity: 0,
-    price: 0,
-    notes: "WhatsApp Poll: NO",
-    created_at: "2026-11-29T10:00:00Z",
-    updated_at: "2026-11-29T10:00:00Z",
-  });
-
-  records.push({
-    id: "del-003-2026-11-29-l",
-    customer_id: "cust-003",
-    subscription_id: "sub-003",
-    delivery_date: "2026-11-29",
-    meal_type: "lunch",
-    status: "delivered",
-    quantity: 1,
-    price: 60,
-    notes: "WhatsApp Poll: YES",
-    created_at: "2026-11-29T10:00:00Z",
-    updated_at: "2026-11-29T13:00:00Z",
-  });
-
-  // Dinner:
-  // Rahul: No (No Tiffin)
-  // Amit: Yes (Ordered / Preparing)
-  // Sneha: Yes (Ordered / Preparing)
-  // Total Dinner = 2 tiffins
-  records.push({
-    id: "del-001-2026-11-29-d",
-    customer_id: "cust-001",
-    subscription_id: "sub-001",
-    delivery_date: "2026-11-29",
-    meal_type: "dinner",
-    status: "no_meal",
-    quantity: 0,
-    price: 0,
-    notes: "WhatsApp Poll: NO",
-    created_at: "2026-11-29T16:00:00Z",
-    updated_at: "2026-11-29T16:00:00Z",
-  });
-
-  records.push({
-    id: "del-002-2026-11-29-d",
-    customer_id: "cust-002",
-    subscription_id: "sub-002",
-    delivery_date: "2026-11-29",
-    meal_type: "dinner",
-    status: "ordered",
-    quantity: 1,
-    price: 60,
-    notes: "WhatsApp Poll: YES",
-    created_at: "2026-11-29T16:00:00Z",
-    updated_at: "2026-11-29T16:00:00Z",
-  });
-
-  records.push({
-    id: "del-003-2026-11-29-d",
-    customer_id: "cust-003",
-    subscription_id: "sub-003",
-    delivery_date: "2026-11-29",
-    meal_type: "dinner",
-    status: "ordered",
-    quantity: 1,
-    price: 60,
-    notes: "WhatsApp Poll: YES",
-    created_at: "2026-11-29T16:00:00Z",
-    updated_at: "2026-11-29T16:00:00Z",
-  });
-
-  return records;
-}
-
-export const initialDeliveryRecords: DeliveryRecord[] = generateDailyPollDeliveries();
+export const initialDeliveryRecords: DeliveryRecord[] = [];
 
 export const initialInvoices: Invoice[] = [
-  {
-    id: "inv-2026-11-001",
-    customer_id: "cust-001",
-    invoice_number: "INV-202611-001",
-    billing_month: "2026-11",
-    period_start: "2026-11-01",
-    period_end: "2026-11-30",
-    total_amount: 2400,
-    paid_amount: 1500,
-    balance_due: 900,
-    status: "partially_paid",
-    due_date: "2026-12-05",
-    notes: "Rahul - November bill: 22 Lunches, 18 Dinners ordered & delivered",
-    created_at: "2026-11-28T18:00:00Z",
-    updated_at: "2026-11-28T20:00:00Z",
-    items: [
-      {
-        id: "item-11-01",
-        invoice_id: "inv-2026-11-001",
-        description: "Lunch Tiffins (22 delivered @ ₹60)",
-        quantity: 22,
-        unit_price: 60,
-        amount: 1320,
-        meal_type: "lunch",
-        created_at: "2026-11-28T18:00:00Z",
-      },
-      {
-        id: "item-11-02",
-        invoice_id: "inv-2026-11-001",
-        description: "Dinner Tiffins (18 delivered @ ₹60)",
-        quantity: 18,
-        unit_price: 60,
-        amount: 1080,
-        meal_type: "dinner",
-        created_at: "2026-11-28T18:00:00Z",
-      },
-    ],
-  },
   {
     id: "inv-2026-11-002",
     customer_id: "cust-002",
@@ -581,33 +325,9 @@ export const initialInvoices: Invoice[] = [
   },
 ];
 
-export const initialPayments: Payment[] = [
-  {
-    id: "pay-001",
-    customer_id: "cust-001",
-    invoice_id: "inv-2026-11-001",
-    amount: 1500,
-    payment_method: "upi",
-    transaction_id: "UPI/20261128/998124881",
-    status: "completed",
-    payment_date: "2026-11-28T20:00:00Z",
-    receipt_number: "REC-2026-112",
-    notes: "Advance UPI via GPay",
-    created_at: "2026-11-28T20:00:00Z",
-  },
-];
+export const initialPayments: Payment[] = [];
 
-export const initialNotifications: Notification[] = [
-  {
-    id: "notif-001",
-    customer_id: "cust-001",
-    title: "Lunch Tiffin Delivered",
-    message: "Your voted lunch tiffin was delivered at 12:45 PM. Enjoy your meal!",
-    type: "delivery",
-    is_read: false,
-    created_at: "2026-11-29T12:45:00Z",
-  },
-];
+export const initialNotifications: Notification[] = [];
 
 export const initialAuditLogs: AuditLog[] = [];
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Utensils,
   LayoutDashboard,
@@ -21,6 +21,7 @@ import {
   CalendarDays,
   Bell,
   Sparkles,
+  LogOut,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -85,7 +86,20 @@ export default function AdminLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("thuso_session");
+      }
+      router.push("/login");
+    } catch (e) {
+      router.push("/login");
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] flex flex-col md:flex-row">
@@ -220,14 +234,24 @@ export default function AdminLayout({
             <ExternalLink className="w-3.5 h-3.5 text-stone-400" />
           </Link>
 
-          <div className="mt-3 flex items-center gap-2.5 px-2">
-            <div className="w-7 h-7 rounded-full bg-thuso-700 flex items-center justify-center text-xs font-bold text-white border border-white/20">
-              AD
+          <div className="mt-3 flex items-center justify-between px-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-full bg-amber-600 flex items-center justify-center text-xs font-bold text-white border border-white/20">
+                AD
+              </div>
+              <div className="text-[11px] leading-tight">
+                <div className="font-semibold text-white">Rakhi&apos;s Kitchen</div>
+                <div className="text-amber-300 font-mono text-[10px]">7875732006</div>
+              </div>
             </div>
-            <div className="text-[11px] leading-tight">
-              <div className="font-semibold text-white">Thuso Kitchen Ops</div>
-              <div className="text-stone-400">admin@thusotiffin.com</div>
-            </div>
+
+            <button
+              onClick={handleLogout}
+              title="Sign Out"
+              className="p-1.5 rounded-lg bg-white/10 hover:bg-rose-500/20 text-stone-300 hover:text-rose-300 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </aside>

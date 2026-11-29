@@ -165,6 +165,7 @@ export function createCustomer(data: {
     customer_number: custNumber,
     name: data.name,
     phone: data.phone,
+    password: (data as any).password || data.phone.replace(/[^0-9]/g, "") || "123456",
     email: data.email || "",
     address: data.address,
     company: data.company || "",
@@ -1050,3 +1051,103 @@ export function getAdminDashboardStats() {
     recentPayments,
   };
 }
+
+// ----------------------------------------------------------------------
+// AUTHENTICATION & CREDENTIALS
+// ----------------------------------------------------------------------
+export function validateLogin(phone: string, password: string): {
+  success: boolean;
+  error?: string;
+  session?: {
+    userId: string;
+    role: "admin" | "customer";
+    phone: string;
+    name: string;
+    customerId?: string;
+  };
+} {
+  const store = loadStore();
+  const cleanPhone = phone.replace(/[^0-9]/g, "");
+
+  // 1. Business / Admin Login check
+  // User ID / Phone: 7875732006, Password: yasht007
+  if (cleanPhone === "7875732006" && password === "yasht007") {
+    return {
+      success: true,
+      session: {
+        userId: "admin-01",
+        role: "admin",
+        phone: "7875732006",
+        name: "Thuso Admin (Rakhi's Kitchen)",
+      },
+    };
+  }
+
+  // 2. Customer Login check
+  const customer = store.customers.find((c) => {
+    const cPhone = c.phone.replace(/[^0-9]/g, "");
+    return (
+      cPhone === cleanPhone ||
+      (cleanPhone.length >= 10 && cPhone.slice(-10) === cleanPhone.slice(-10))
+    );
+  });
+
+  if (!customer) {
+    return {
+      success: false,
+      error: "No account found with this phone number. Please check or contact Thuso Kitchen.",
+    };
+  }
+
+  // Check customer password (matches customer.password, or default to their phone number or initial seed)
+  const expectedPassword =
+    customer.password || customer.phone.replace(/[^0-9]/g, "").slice(-10) || "123456";
+
+  if (password !== expectedPassword && password !== customer.phone.replace(/[^0-9]/g, "")) {
+    return {
+      success: false,
+      error: "Incorrect password. If this is your first time, try your 10-digit mobile number.",
+    };
+  }
+
+  return {
+    success: true,
+    session: {
+      userId: customer.id,
+      role: "customer",
+      phone: customer.phone,
+      name: customer.name,
+      customerId: customer.id,
+    },
+  };
+}
+
+export function changeCustomerPassword(
+  customerId: string,
+  oldPass: string,
+  newPass: string
+): { success: boolean; error?: string } {
+  const store = loadStore();
+  const customer = store.customers.find((c) => c.id === customerId);
+  if (!customer) {
+    return { success: false, error: "Customer account not found" };
+  }
+
+  const currentPass =
+    customer.password || customer.phone.replace(/[^0-9]/g, "").slice(-10) || "123456";
+
+  if (oldPass && oldPass !== currentPass && oldPass !== customer.phone.replace(/[^0-9]/g, "")) {
+    return { success: false, error: "Current password does not match" };
+  }
+
+  if (!newPass || newPass.trim().length < 4) {
+    return { success: false, error: "New password must be at least 4 characters" };
+  }
+
+  customer.password = newPass.trim();
+  customer.updated_at = new Date().toISOString();
+  saveStore(store);
+
+  return { success: true };
+}
+
