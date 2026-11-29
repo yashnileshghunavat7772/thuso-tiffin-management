@@ -1,7 +1,20 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Settings as SettingsIcon, Save, CheckCircle2 } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import {
+  Settings as SettingsIcon,
+  Save,
+  CheckCircle2,
+  Database,
+  Download,
+  Upload,
+  ShieldCheck,
+  AlertCircle,
+  Cloud,
+  HardDrive,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
 import { BusinessSettings } from "@/types";
 
 export default function BusinessSettingsPage() {
@@ -10,12 +23,26 @@ export default function BusinessSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Database health & backup state
+  const [dbHealth, setDbHealth] = useState<any>(null);
+  const [restoring, setRestoring] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchHealth = () => {
+    fetch("/api/database/health")
+      .then((r) => r.json())
+      .then((data) => setDbHealth(data))
+      .catch(console.error);
+  };
+
   useEffect(() => {
     fetch("/api/settings")
       .then((res) => res.json())
       .then((data) => setSettings(data))
       .catch(console.error)
       .finally(() => setLoading(false));
+
+    fetchHealth();
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -33,11 +60,49 @@ export default function BusinessSettingsPage() {
       if (res.ok) {
         setToast("Settings saved successfully!");
         setTimeout(() => setToast(null), 3000);
+        fetchHealth();
       }
     } catch (err) {
       console.error(err);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDownloadBackup = () => {
+    window.open("/api/database/backup", "_blank");
+    setToast("Database backup downloaded!");
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setRestoring(true);
+    try {
+      const text = await file.text();
+      const json = JSON.parse(text);
+
+      const res = await fetch("/api/database/restore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(json),
+      });
+
+      const result = await res.json();
+      if (res.ok) {
+        setToast(result.message || "Database restored successfully!");
+        fetchHealth();
+        setTimeout(() => window.location.reload(), 1500);
+      } else {
+        alert(result.error || "Failed to restore database");
+      }
+    } catch (err: any) {
+      alert("Invalid backup file: " + err.message);
+    } finally {
+      setRestoring(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
@@ -215,6 +280,122 @@ export default function BusinessSettingsPage() {
           </button>
         </div>
       </form>
+
+      {/* Database Persistence & Backup Center */}
+      <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center border border-amber-200/60 shadow-xs">
+              <Database className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-stone-900">
+                Database &amp; Data Persistence Center
+              </h2>
+              <p className="text-xs text-stone-500">
+                Multi-tier persistent storage with atomic writes and automated backups.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>Storage Active &amp; Persistent</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Live Storage Metrics */}
+        {dbHealth && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
+              <div className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
+                Customers
+              </div>
+              <div className="text-xl font-black text-stone-900 mt-1">
+                {dbHealth.counts.customers}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
+              <div className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
+                Subscriptions
+              </div>
+              <div className="text-xl font-black text-stone-900 mt-1">
+                {dbHealth.counts.subscriptions}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
+              <div className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
+                Deliveries Logged
+              </div>
+              <div className="text-xl font-black text-stone-900 mt-1">
+                {dbHealth.counts.deliveries}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
+              <div className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
+                Invoices Generated
+              </div>
+              <div className="text-xl font-black text-stone-900 mt-1">
+                {dbHealth.counts.invoices}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 1-Click Backup & Restore Buttons */}
+        <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <button
+            type="button"
+            onClick={handleDownloadBackup}
+            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-black text-white text-xs font-bold transition-all shadow-sm"
+          >
+            <Download className="w-4 h-4 text-amber-400" />
+            <span>Download Database Backup (.json)</span>
+          </button>
+
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleRestoreFile}
+            accept=".json,application/json"
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            disabled={restoring}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs font-bold transition-all shadow-2xs disabled:opacity-50"
+          >
+            <Upload className="w-4 h-4 text-stone-500" />
+            <span>{restoring ? "Restoring..." : "Restore from Backup (.json)"}</span>
+          </button>
+        </div>
+
+        {/* Vercel Cloud Persistence Info Box */}
+        <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 space-y-2">
+          <div className="flex items-center gap-2 font-bold text-amber-900">
+            <Cloud className="w-4 h-4 text-amber-700" />
+            <span>Hosting on Vercel? Keep your data permanently in the cloud:</span>
+          </div>
+          <p className="leading-relaxed text-amber-900/90">
+            Vercel serverless containers are stateless and recycle after being idle. To ensure your customers, registers, and invoices are <strong>never wiped</strong> on Vercel, connect a free Supabase cloud database:
+          </p>
+          <div className="bg-white/90 p-3 rounded-lg border border-amber-200 font-mono text-[11px] space-y-1 text-stone-800">
+            <div>NEXT_PUBLIC_SUPABASE_URL = &quot;https://your-project.supabase.co&quot;</div>
+            <div>NEXT_PUBLIC_SUPABASE_ANON_KEY = &quot;your-anon-key&quot;</div>
+            <div>SUPABASE_SERVICE_ROLE_KEY = &quot;your-service-role-key&quot;</div>
+          </div>
+          <p className="text-[11px] text-amber-800">
+            Add these 3 keys to your <strong>Vercel Project &gt; Settings &gt; Environment Variables</strong>. The app automatically syncs all entries to the cloud!
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

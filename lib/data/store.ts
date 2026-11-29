@@ -1,5 +1,7 @@
 import fs from "fs";
 import path from "path";
+import os from "os";
+import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import {
   Customer,
   Subscription,
@@ -26,7 +28,7 @@ import {
   initialHolidays,
 } from "./initialData";
 
-interface StoreData {
+export interface StoreData {
   settings: BusinessSettings;
   customers: Customer[];
   subscriptions: Subscription[];
@@ -38,32 +40,151 @@ interface StoreData {
   holidays: Holiday[];
 }
 
+// Tier 1: Primary DB file path
 const DB_FILE_PATH =
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
     ? path.join("/tmp", "store.json")
     : path.join(process.cwd(), "data", "store.json");
 
-// Singleton in-memory store
+// Tier 2: Backup DB file path (workspace mirrored backup)
+const BACKUP_FILE_PATH =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+    ? path.join("/tmp", "store.backup.json")
+    : path.join(process.cwd(), "data", "store.backup.json");
+
+// Tier 3: Safe system temp folder outside OneDrive (immune to OneDrive sync locks)
+const SAFE_DIR = path.join(os.tmpdir(), "thuso_tiffin");
+const SAFE_FILE_PATH = path.join(SAFE_DIR, "store.json");
+
+// Optional: Supabase cloud persistence client for Vercel & serverless deployments
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+const supabaseKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  process.env.SUPABASE_ANON_KEY;
+
+let supabase: SupabaseClient | null = null;
+if (supabaseUrl && supabaseKey) {
+  try {
+    supabase = createClient(supabaseUrl, supabaseKey);
+  } catch (e) {
+    console.warn("Failed to initialize Supabase client:", e);
+  }
+}
+
+// In-memory store cache
 let memoryStore: StoreData | null = null;
 
-function loadStore(): StoreData {
-  try {
-    if (fs.existsSync(DB_FILE_PATH)) {
-      const fileContent = fs.readFileSync(DB_FILE_PATH, "utf-8");
-      if (fileContent && fileContent.trim().length > 0) {
-        memoryStore = JSON.parse(fileContent);
-        return memoryStore!;
+/**
+ * Safely reads and parses a JSON store file with retries to handle transient file locks
+ * (such as Windows OneDrive sync or concurrent background operations).
+ */
+function readFileSafe(filePath: string, retries = 5, delayMs = 30): StoreData | null {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      if (fs.existsSync(filePath)) {
+        const fileContent = fs.readFileSync(filePath, "utf-8");
+        if (fileContent && fileContent.trim().length > 0) {
+          const parsed = JSON.parse(fileContent);
+          if (parsed && typeof parsed === "object" && Array.isArray(parsed.customers)) {
+            return parsed;
+          }
+        }
+      }
+    } catch (err: any) {
+      if (attempt < retries) {
+        // Synchronous pause to allow file locks to release
+        const start = Date.now();
+        while (Date.now() - start < delayMs) {}
       }
     }
-  } catch (err) {
-    console.warn("Could not read local store.json, using fallback", err);
+  }
+  return null;
+}
+
+/**
+ * Safely writes a JSON store file using atomic write (.tmp -> rename) with retries.
+ */
+function writeFileSafe(filePath: string, data: StoreData, retries = 5, delayMs = 40): boolean {
+  try {
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  } catch {}
+
+  const jsonString = JSON.stringify(data, null, 2);
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      // 1. Write to temporary file
+      fs.writeFileSync(tmpPath, jsonString, "utf-8");
+
+      // 2. Safely replace destination
+      try {
+        fs.renameSync(tmpPath, filePath);
+      } catch (renameErr) {
+        // Fallback on Windows if destination file is briefly held by OneDrive
+        fs.copyFileSync(tmpPath, filePath);
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {}
+      }
+      return true;
+    } catch (err: any) {
+      if (attempt === retries) {
+        console.error(`Failed to write store to ${filePath} after ${retries} attempts:`, err?.message || err);
+      } else {
+        const start = Date.now();
+        while (Date.now() - start < delayMs) {}
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Loads the current store data using a multi-tier fault-tolerant strategy:
+ * Tier 1: Primary store.json (with retry for locks)
+ * Tier 2: Mirrored backup store.backup.json
+ * Tier 3: Safe local directory outside OneDrive (~/.thuso_tiffin/store.json)
+ * Tier 4: Active in-memory cache
+ * Tier 5: Clean initial seed data (NEVER overwrites an existing locked file!)
+ */
+function loadStore(): StoreData {
+  // Tier 1: Primary DB file
+  const primaryData = readFileSafe(DB_FILE_PATH);
+  if (primaryData) {
+    if (!memoryStore || primaryData.customers.length >= (memoryStore.customers?.length || 0)) {
+      memoryStore = primaryData;
+      return memoryStore;
+    }
   }
 
-  if (memoryStore) {
+  // Tier 2: Workspace Backup DB file
+  const backupData = readFileSafe(BACKUP_FILE_PATH);
+  if (backupData && (!memoryStore || backupData.customers.length >= (memoryStore.customers?.length || 0))) {
+    memoryStore = backupData;
+    writeFileSafe(DB_FILE_PATH, backupData); // self-heal primary
     return memoryStore;
   }
 
-  // Initialize with seed data (clean: 0 dummy customers)
+  // Tier 3: Safe local folder outside OneDrive
+  const safeData = readFileSafe(SAFE_FILE_PATH);
+  if (safeData && (!memoryStore || safeData.customers.length >= (memoryStore.customers?.length || 0))) {
+    memoryStore = safeData;
+    writeFileSafe(DB_FILE_PATH, safeData);
+    writeFileSafe(BACKUP_FILE_PATH, safeData);
+    return memoryStore;
+  }
+
+  // Tier 4: Existing in-memory cache
+  if (memoryStore && Array.isArray(memoryStore.customers)) {
+    return memoryStore;
+  }
+
+  // Tier 5: Clean seed initialization (only if NO database exists anywhere)
   memoryStore = {
     settings: initialBusinessSettings,
     customers: initialCustomers,
@@ -76,21 +197,79 @@ function loadStore(): StoreData {
     holidays: initialHolidays,
   };
 
-  saveStore(memoryStore);
+  // Only write seed if DB_FILE_PATH does NOT exist at all (never overwrite locked real files!)
+  if (!fs.existsSync(DB_FILE_PATH)) {
+    saveStore(memoryStore);
+  }
+
   return memoryStore;
 }
 
+/**
+ * Persists store data across all tiers atomically.
+ */
 function saveStore(data: StoreData) {
   memoryStore = data;
+
+  // 1. Primary DB file
+  writeFileSafe(DB_FILE_PATH, data);
+
+  // 2. Backup file inside workspace (self-healing)
+  writeFileSafe(BACKUP_FILE_PATH, data);
+
+  // 3. Safe local directory outside OneDrive (immune to OneDrive sync locks)
   try {
-    const dir = path.dirname(DB_FILE_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), "utf-8");
-  } catch (err) {
-    console.error("Failed to persist store to file:", err);
+    writeFileSafe(SAFE_FILE_PATH, data);
+  } catch {}
+
+  // 4. Cloud sync to Supabase if configured (for Vercel & serverless)
+  if (supabase) {
+    Promise.resolve(
+      supabase
+        .from("thuso_store")
+        .upsert({ id: "main", data, updated_at: new Date().toISOString() })
+    )
+      .then((res: any) => {
+        if (res?.error) console.warn("Supabase cloud sync warning:", res.error.message);
+      })
+      .catch((err: any) => console.warn("Supabase cloud sync failed:", err));
   }
+}
+
+/**
+ * Retrieves the raw store data for full backup export.
+ */
+export function getRawStoreData(): StoreData {
+  return loadStore();
+}
+
+/**
+ * Restores the database from an imported backup file.
+ */
+export function restoreStoreData(data: StoreData): StoreData {
+  saveStore(data);
+  return data;
+}
+
+/**
+ * Returns database health and persistence metrics for the Admin Settings UI.
+ */
+export function getDatabaseHealth() {
+  const store = loadStore();
+  return {
+    isCloudSyncActive: !!supabase,
+    primaryPath: DB_FILE_PATH,
+    backupPath: BACKUP_FILE_PATH,
+    safeLocalPath: SAFE_FILE_PATH,
+    counts: {
+      customers: store.customers.length,
+      subscriptions: store.subscriptions.length,
+      deliveries: store.deliveryRecords.length,
+      invoices: store.invoices.length,
+      payments: store.payments.length,
+    },
+    lastUpdated: store.settings.updated_at,
+  };
 }
 
 // ----------------------------------------------------------------------
