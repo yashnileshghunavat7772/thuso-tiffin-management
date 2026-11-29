@@ -1,0 +1,274 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowLeft,
+  Printer,
+  CreditCard,
+  CheckCircle2,
+  AlertCircle,
+  Share2,
+} from "lucide-react";
+import { Invoice, BusinessSettings } from "@/types";
+import { formatCurrency } from "@/lib/utils";
+import InvoiceTemplate from "@/components/InvoiceTemplate";
+
+export default function InvoiceDetailPage() {
+  const params = useParams();
+  const invoiceId = params.id as string;
+
+  const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [settings, setSettings] = useState<BusinessSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [payModalOpen, setPayModalOpen] = useState(false);
+  const [payAmount, setPayAmount] = useState<number>(0);
+  const [payMethod, setPayMethod] = useState<string>("upi");
+  const [payTxnId, setPayTxnId] = useState<string>("");
+  const [payNotes, setPayNotes] = useState<string>("");
+  const [savingPayment, setSavingPayment] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const fetchInvoice = async () => {
+    setLoading(true);
+    try {
+      const [resInv, resSet] = await Promise.all([
+        fetch(`/api/invoices/${invoiceId}`),
+        fetch("/api/settings"),
+      ]);
+      if (resInv.ok) {
+        const data = await resInv.json();
+        setInvoice(data);
+        setPayAmount(data.balance_due || 0);
+      }
+      if (resSet.ok) {
+        const setData = await resSet.json();
+        setSettings(setData);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (invoiceId) fetchInvoice();
+  }, [invoiceId]);
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleWhatsAppShare = () => {
+    if (!invoice) return;
+    const customerName = invoice.customer?.name || "Customer";
+    const text = encodeURIComponent(
+      `Hello ${customerName}, here is your tiffin invoice from Thuso – Rakhi's Kitchen:\n` +
+      `🧾 Invoice No: ${invoice.invoice_number}\n` +
+      `📅 Billing Period: ${invoice.billing_month}\n` +
+      `💰 Total Amount: ₹${invoice.total_amount}\n` +
+      `✅ Paid: ₹${invoice.paid_amount}\n` +
+      `⏳ Balance Due: ₹${invoice.balance_due}\n\n` +
+      `📲 Please pay via UPI (GPay/PhonePe/Paytm) to: 7875732006 (A/c Name: Rakhi).\n` +
+      `Thank you!`
+    );
+    const phone = invoice.customer?.phone?.replace(/[^0-9]/g, "") || "";
+    window.open(`https://wa.me/${phone ? (phone.length === 10 ? `91${phone}` : phone) : ""}?text=${text}`, "_blank");
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invoice || payAmount <= 0) return;
+    setSavingPayment(true);
+
+    try {
+      const res = await fetch("/api/payments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId: invoice.customer_id,
+          invoiceId: invoice.id,
+          amount: Number(payAmount),
+          paymentMethod: payMethod,
+          transactionId: payTxnId || `OFFLINE-${Date.now()}`,
+          notes: payNotes,
+        }),
+      });
+
+      if (res.ok) {
+        setPayModalOpen(false);
+        setToast("Payment recorded successfully!");
+        setTimeout(() => setToast(null), 3000);
+        fetchInvoice();
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSavingPayment(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="py-20 text-center text-xs text-stone-400">Loading invoice document...</div>;
+  }
+
+  if (!invoice) {
+    return (
+      <div className="bg-white border border-stone-200 rounded-2xl p-12 text-center text-stone-500">
+        <AlertCircle className="w-8 h-8 text-rose-500 mx-auto mb-2" />
+        <h2 className="text-base font-bold text-stone-900">Invoice not found</h2>
+        <Link href="/admin/invoices" className="mt-3 inline-block text-xs text-thuso-600 hover:underline">
+          ← Return to Invoices
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      {/* Toast */}
+      {toast && (
+        <div className="fixed top-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-stone-700">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Action Bar (hidden on print) */}
+      <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <Link
+          href="/admin/invoices"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-thuso-600 transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to Invoices</span>
+        </Link>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={handleWhatsAppShare}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Send on WhatsApp</span>
+          </button>
+
+          {invoice.balance_due > 0 && (
+            <button
+              onClick={() => setPayModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs font-bold transition-all shadow-xs"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Record Payment</span>
+            </button>
+          )}
+
+          <button
+            onClick={handlePrint}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors shadow-2xs"
+          >
+            <Printer className="w-3.5 h-3.5 text-stone-500" />
+            <span>Print / Save as PDF</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Render Official Template */}
+      <div className="print:m-0">
+        <InvoiceTemplate invoice={invoice} settings={settings} />
+      </div>
+
+      {/* Record Payment Modal */}
+      {payModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-stone-900 text-base">Record Customer Payment</h3>
+              <button onClick={() => setPayModalOpen(false)} className="text-stone-400 hover:text-stone-600">
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleRecordPayment} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  Payment Amount (₹) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  max={invoice.balance_due}
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(parseFloat(e.target.value) || 0)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm font-bold text-stone-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  Payment Method *
+                </label>
+                <select
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white cursor-pointer"
+                >
+                  <option value="upi">UPI (GPay / PhonePe / Paytm - 7875732006)</option>
+                  <option value="cash">Cash Received</option>
+                  <option value="bank_transfer">Net Banking / NEFT</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  Transaction Reference / UTR (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. UPI/20261129/776654"
+                  value={payTxnId}
+                  onChange={(e) => setPayTxnId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">
+                  Notes
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Paid in full for Nov bill"
+                  value={payNotes}
+                  onChange={(e) => setPayNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPayModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-stone-200 text-stone-700 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPayment}
+                  className="px-5 py-2 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white font-bold disabled:opacity-50"
+                >
+                  {savingPayment ? "Saving..." : "Confirm & Issue Receipt"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

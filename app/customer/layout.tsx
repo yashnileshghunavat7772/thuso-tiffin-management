@@ -1,0 +1,200 @@
+"use client";
+
+import { useState, useEffect, Suspense } from "react";
+import Link from "next/link";
+import { usePathname, useSearchParams, useRouter } from "next/navigation";
+import {
+  Utensils,
+  Clock,
+  Calendar,
+  History,
+  Receipt,
+  CreditCard,
+  User,
+  ChevronDown,
+  CheckCircle2,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const CUSTOMER_DEMO_LIST = [
+  { id: "cust-001", name: "Rahul", plan: "Daily Poll Tiffin", tag: "THU-001" },
+  { id: "cust-002", name: "Amit", plan: "Daily Poll Tiffin", tag: "THU-002" },
+  { id: "cust-003", name: "Sneha", plan: "Daily Poll Tiffin", tag: "THU-003" },
+  { id: "cust-004", name: "Priya Patel", plan: "Daily Poll Tiffin", tag: "THU-004" },
+  { id: "cust-005", name: "Ramesh Sharma", plan: "Daily Poll Tiffin", tag: "THU-005" },
+  { id: "cust-006", name: "Neha Kulkarni", plan: "Jain Tiffin", tag: "THU-006" },
+];
+
+function CustomerPortalInner({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+
+  const [activeCustomerId, setActiveCustomerId] = useState<string>("cust-001");
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    const custParam = searchParams.get("customer");
+    if (custParam && CUSTOMER_DEMO_LIST.some((c) => c.id === custParam)) {
+      setActiveCustomerId(custParam);
+    }
+  }, [searchParams]);
+
+  const activeCustomer =
+    CUSTOMER_DEMO_LIST.find((c) => c.id === activeCustomerId) || CUSTOMER_DEMO_LIST[0];
+
+  const handleSelectCustomer = (id: string) => {
+    setActiveCustomerId(id);
+    setDropdownOpen(false);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("customer", id);
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
+  const navLinks = [
+    { label: "Today's Status", href: `/customer/dashboard?customer=${activeCustomerId}`, icon: Clock },
+    { label: "Calendar", href: `/customer/calendar?customer=${activeCustomerId}`, icon: Calendar },
+    { label: "History", href: `/customer/history?customer=${activeCustomerId}`, icon: History },
+    { label: "Bills & Invoices", href: `/customer/bills?customer=${activeCustomerId}`, icon: Receipt },
+    { label: "Payments", href: `/customer/payments?customer=${activeCustomerId}`, icon: CreditCard },
+    { label: "My Profile", href: `/customer/profile?customer=${activeCustomerId}`, icon: User },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#FBF9F5] flex flex-col pb-16 md:pb-6">
+      {/* Top Brand & Customer Bar */}
+      <header className="bg-white border-b border-stone-200 sticky top-0 z-40 shadow-xs">
+        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="flex items-center gap-2.5">
+              <div className="bg-black border border-stone-800 rounded-xl p-1.5 shadow-sm flex items-center justify-center">
+                <img
+                  src="/logo.png"
+                  alt="Thuso - Rakhi's Kitchen"
+                  className="h-9 w-auto object-contain"
+                />
+              </div>
+              <div>
+                <span className="font-black text-base tracking-tight text-stone-900">THUSO</span>
+                <span className="hidden sm:inline-block ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
+                  Rakhi&apos;s Kitchen
+                </span>
+              </div>
+            </Link>
+          </div>
+
+          {/* Customer Switcher Dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => setDropdownOpen(!dropdownOpen)}
+              className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 transition-colors text-left"
+            >
+              <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">
+                {activeCustomer.name.charAt(0)}
+              </div>
+              <div className="hidden sm:block text-xs leading-tight">
+                <div className="font-semibold text-stone-900">{activeCustomer.name}</div>
+                <div className="text-[10px] text-stone-500">{activeCustomer.tag} • {activeCustomer.plan}</div>
+              </div>
+              <ChevronDown className="w-3.5 h-3.5 text-stone-400" />
+            </button>
+
+            {dropdownOpen && (
+              <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-stone-200 py-2 z-50">
+                <div className="px-3 py-1.5 border-b border-stone-100 text-[11px] font-semibold uppercase text-stone-400">
+                  Switch Customer View
+                </div>
+                {CUSTOMER_DEMO_LIST.map((cust) => (
+                  <button
+                    key={cust.id}
+                    onClick={() => handleSelectCustomer(cust.id)}
+                    className={cn(
+                      "w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between hover:bg-stone-50 transition-colors",
+                      activeCustomerId === cust.id ? "bg-emerald-50 text-emerald-800 font-semibold" : "text-stone-700"
+                    )}
+                  >
+                    <div>
+                      <div>{cust.name}</div>
+                      <div className="text-[10px] text-stone-400">{cust.tag} • {cust.plan}</div>
+                    </div>
+                    {activeCustomerId === cust.id && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                  </button>
+                ))}
+
+                <div className="pt-2 mt-1 border-t border-stone-100 px-3">
+                  <Link
+                    href="/admin/dashboard"
+                    className="block text-center py-1.5 text-xs text-thuso-600 hover:text-thuso-700 font-medium"
+                  >
+                    Go back to Admin Dashboard →
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop Navigation Tabs */}
+        <div className="hidden md:block border-t border-stone-100 bg-stone-50/70">
+          <div className="max-w-5xl mx-auto px-4 flex gap-1">
+            {navLinks.map((link) => {
+              const Icon = link.icon;
+              const isActive = pathname === link.href.split("?")[0];
+              return (
+                <Link
+                  key={link.label}
+                  href={link.href}
+                  className={cn(
+                    "flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all",
+                    isActive
+                      ? "border-thuso-600 text-thuso-700 bg-white shadow-2xs"
+                      : "border-transparent text-stone-600 hover:text-stone-900 hover:bg-white/50"
+                  )}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{link.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Customer View Content */}
+      <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6">{children}</main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-stone-200 flex items-center justify-around py-2 z-40 shadow-lg">
+        {navLinks.map((link) => {
+          const Icon = link.icon;
+          const isActive = pathname === link.href.split("?")[0];
+          return (
+            <Link
+              key={link.label}
+              href={link.href}
+              className={cn(
+                "flex flex-col items-center gap-1 text-[10px] font-medium transition-colors px-2 py-1",
+                isActive ? "text-thuso-600 font-bold" : "text-stone-500 hover:text-stone-900"
+              )}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{link.label.split(" ")[0]}</span>
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
+
+export default function CustomerLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <Suspense fallback={<div className="p-10 text-center text-xs text-stone-400">Loading customer portal...</div>}>
+      <CustomerPortalInner>{children}</CustomerPortalInner>
+    </Suspense>
+  );
+}

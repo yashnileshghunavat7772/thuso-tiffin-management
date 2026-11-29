@@ -1,0 +1,275 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Utensils,
+  LayoutDashboard,
+  ClipboardList,
+  Users,
+  Repeat,
+  Truck,
+  Calculator,
+  FileText,
+  CreditCard,
+  BarChart3,
+  Settings,
+  Menu,
+  X,
+  ExternalLink,
+  CalendarDays,
+  Bell,
+  Sparkles,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const NAV_ITEMS = [
+  {
+    label: "Dashboard",
+    href: "/admin/dashboard",
+    icon: LayoutDashboard,
+  },
+  {
+    label: "Daily Register",
+    href: "/admin/daily-register",
+    icon: ClipboardList,
+    badge: "Priority",
+    badgeColor: "bg-emerald-500 text-white",
+  },
+  {
+    label: "Customers",
+    href: "/admin/customers",
+    icon: Users,
+  },
+  {
+    label: "Subscriptions",
+    href: "/admin/subscriptions",
+    icon: Repeat,
+  },
+  {
+    label: "Delivery History",
+    href: "/admin/deliveries",
+    icon: Truck,
+  },
+  {
+    label: "Billing Engine",
+    href: "/admin/billing",
+    icon: Calculator,
+  },
+  {
+    label: "Invoices",
+    href: "/admin/invoices",
+    icon: FileText,
+  },
+  {
+    label: "Payments",
+    href: "/admin/payments",
+    icon: CreditCard,
+  },
+  {
+    label: "Reports",
+    href: "/admin/reports",
+    icon: BarChart3,
+  },
+  {
+    label: "Settings",
+    href: "/admin/settings",
+    icon: Settings,
+  },
+];
+
+export default function AdminLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] flex flex-col md:flex-row">
+      {/* Mobile Header Bar */}
+      <div className="md:hidden bg-[#181c24] text-white px-4 py-3 flex items-center justify-between sticky top-0 z-50 shadow-md">
+        <div className="flex items-center gap-2.5">
+          <div className="bg-black border border-stone-800 rounded-xl p-1.5 flex items-center justify-center shadow-sm">
+            <img src="/logo.png" alt="Thuso" className="h-7 w-auto object-contain" />
+          </div>
+          <div>
+            <span className="font-bold tracking-tight text-base">THUSO</span>
+            <span className="ml-1.5 text-[10px] bg-amber-400 text-stone-900 font-extrabold px-1.5 py-0.5 rounded">
+              ADMIN
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Link
+            href="/customer/dashboard"
+            className="text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-lg flex items-center gap-1 text-amber-200"
+          >
+            <span>Customer View</span>
+            <ExternalLink className="w-3 h-3" />
+          </Link>
+          <button
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+            aria-label="Toggle navigation menu"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Desktop Sidebar & Mobile Drawer */}
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 w-64 bg-[#181c24] text-white flex flex-col transition-transform duration-200 ease-in-out md:static md:translate-x-0 border-r border-stone-800",
+          mobileMenuOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+        )}
+      >
+        {/* Brand Header */}
+        <div className="p-4 border-b border-white/10 flex items-center justify-between">
+          <Link href="/admin/dashboard" className="flex items-center gap-2.5">
+            <div className="bg-black border border-stone-800 rounded-xl p-1.5 shadow-md flex items-center justify-center">
+              <img src="/logo.png" alt="Thuso" className="h-10 w-auto object-contain" />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-extrabold text-base tracking-wider text-white">THUSO</span>
+                <span className="text-[9px] bg-amber-400 text-stone-900 font-extrabold px-1.5 py-0.5 rounded">
+                  OPS
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-300 font-medium">Rakhi&apos;s Kitchen</p>
+            </div>
+          </Link>
+
+          <button
+            onClick={() => setMobileMenuOpen(false)}
+            className="md:hidden text-stone-400 hover:text-white"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Live Date / Shift Pill */}
+        <div className="px-4 py-3 bg-white/5 border-b border-white/10 flex items-center justify-between text-xs text-stone-300">
+          <div className="flex items-center gap-1.5">
+            <CalendarDays className="w-3.5 h-3.5 text-amber-400" />
+            <span className="font-medium">Sun, 29 Nov 2026</span>
+          </div>
+          <span className="text-[10px] font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30">
+            LIVE POLL
+          </span>
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const isActive = pathname === item.href || (item.href !== "/admin/dashboard" && pathname.startsWith(item.href));
+            const Icon = item.icon;
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className={cn(
+                  "flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all group",
+                  isActive
+                    ? "bg-[#d97706] text-white shadow-md shadow-amber-600/30 font-bold"
+                    : "text-stone-300 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                <div className="flex items-center gap-3">
+                  <Icon
+                    className={cn(
+                      "w-4 h-4 transition-colors",
+                      isActive ? "text-white" : "text-amber-400/80 group-hover:text-amber-300"
+                    )}
+                  />
+                  <span>{item.label}</span>
+                </div>
+
+                {item.badge && (
+                  <span
+                    className={cn(
+                      "text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wider",
+                      item.badgeColor
+                    )}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Switcher Card */}
+        <div className="p-3.5 border-t border-white/10">
+          <Link
+            href="/customer/dashboard"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs text-stone-200 transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>Customer Portal View</span>
+            </div>
+            <ExternalLink className="w-3.5 h-3.5 text-stone-400" />
+          </Link>
+
+          <div className="mt-3 flex items-center gap-2.5 px-2">
+            <div className="w-7 h-7 rounded-full bg-thuso-700 flex items-center justify-center text-xs font-bold text-white border border-white/20">
+              AD
+            </div>
+            <div className="text-[11px] leading-tight">
+              <div className="font-semibold text-white">Thuso Kitchen Ops</div>
+              <div className="text-stone-400">admin@thusotiffin.com</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Desktop Top Header */}
+        <header className="hidden md:flex h-16 border-b border-stone-200/90 bg-white/90 backdrop-blur-sm sticky top-0 z-30 px-6 items-center justify-between">
+          <div className="flex items-center gap-3">
+            <h1 className="text-sm font-semibold text-stone-700">Thuso Business Management Console</h1>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 border border-stone-200">
+              v1.0 • Pune Center
+            </span>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="text-xs text-stone-500 font-medium">
+              Timezone: <span className="font-semibold text-stone-700">Asia/Kolkata (IST)</span>
+            </div>
+
+            <Link
+              href="/customer/dashboard"
+              target="_blank"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-medium text-stone-700 transition-colors shadow-2xs"
+            >
+              <span>Preview Customer View</span>
+              <ExternalLink className="w-3 h-3 text-stone-400" />
+            </Link>
+          </div>
+        </header>
+
+        {/* Page Content */}
+        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
+      </div>
+
+      {/* Backdrop for mobile */}
+      {mobileMenuOpen && (
+        <div
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 bg-black/50 z-40 md:hidden backdrop-blur-xs"
+        />
+      )}
+    </div>
+  );
+}

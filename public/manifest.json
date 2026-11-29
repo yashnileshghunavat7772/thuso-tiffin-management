@@ -1,0 +1,16 @@
+{
+  "name": "Thuso Tiffin Management",
+  "short_name": "Thuso",
+  "description": "Tiffin Management & Customer Portal",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FBF9F5",
+  "theme_color": "#0D5C3A",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

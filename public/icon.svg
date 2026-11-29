@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <rect width="100" height="100" rx="24" fill="#0D5C3A" />
+  <circle cx="50" cy="50" r="32" fill="#168053" opacity="0.4" />
+  <!-- Tiffin carrier icon -->
+  <path d="M42 22C42 20 46 18 50 18C54 18 58 20 58 22V28H42V22Z" stroke="#FBF9F5" stroke-width="3" stroke-linecap="round" />
+  <rect x="28" y="28" width="44" height="12" rx="4" fill="#FBF9F5" />
+  <rect x="28" y="44" width="44" height="12" rx="4" fill="#FBF9F5" />
+  <rect x="28" y="60" width="44" height="14" rx="4" fill="#FBF9F5" />
+  <!-- Side bracket carrier clips -->
+  <path d="M26 30V68C26 72 32 75 50 75C68 75 74 72 74 68V30" stroke="#FBF9F5" stroke-width="2.5" stroke-linecap="round" />
+</svg>

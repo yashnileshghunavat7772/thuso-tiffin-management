@@ -1,0 +1,181 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import {
+  Users,
+  Search,
+  UserPlus,
+  Phone,
+  Mail,
+  MapPin,
+  ChevronRight,
+  Filter,
+  CheckCircle2,
+  PauseCircle,
+  XCircle,
+  Calendar,
+} from "lucide-react";
+import { Customer } from "@/types";
+import { formatDate, cn } from "@/lib/utils";
+
+export default function CustomersPage() {
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+
+  const fetchCustomers = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/customers?status=${statusFilter}&q=${encodeURIComponent(search)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setCustomers(data);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchCustomers();
+  }, [statusFilter, search]);
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-stone-900">Customer Roster</h1>
+          <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
+            Manage subscriber details, addresses, dietary requirements, and active meal plans.
+          </p>
+        </div>
+
+        <Link
+          href="/admin/customers/new"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs sm:text-sm font-semibold shadow-sm shadow-thuso-600/30 transition-all self-start sm:self-auto"
+        >
+          <UserPlus className="w-4 h-4" />
+          <span>Add New Customer</span>
+        </Link>
+      </div>
+
+      {/* Search and Filters */}
+      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Search by customer name, phone, code or company..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-stone-500 font-medium">Status:</span>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 focus:outline-none focus:border-thuso-600 cursor-pointer"
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active Only</option>
+            <option value="paused">Paused Only</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Customers List */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {loading ? (
+          <div className="col-span-full py-16 text-center text-stone-400 text-xs">
+            Loading customer roster...
+          </div>
+        ) : customers.length === 0 ? (
+          <div className="col-span-full bg-white border border-stone-200 rounded-2xl p-12 text-center text-stone-500">
+            <Users className="w-8 h-8 text-stone-300 mx-auto mb-2" />
+            <p className="font-semibold text-stone-800">No customers found</p>
+            <p className="text-xs text-stone-400 mt-1">Try adjusting your search criteria</p>
+          </div>
+        ) : (
+          customers.map((c) => (
+            <Link
+              key={c.id}
+              href={`/admin/customers/${c.id}`}
+              className="bg-white border border-stone-200/90 rounded-2xl p-5 shadow-2xs hover:shadow-md hover:border-thuso-500/50 transition-all flex flex-col justify-between group"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] font-bold text-thuso-700 bg-thuso-50 px-2 py-0.5 rounded-full border border-thuso-200/50">
+                      {c.customer_number}
+                    </span>
+                    <h3 className="text-base font-bold text-stone-900 mt-2 group-hover:text-thuso-700 transition-colors">
+                      {c.name}
+                    </h3>
+                  </div>
+
+                  <span
+                    className={cn(
+                      "text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider border",
+                      c.status === "active"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : c.status === "paused"
+                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                        : "bg-stone-100 text-stone-600 border-stone-200"
+                    )}
+                  >
+                    {c.status}
+                  </span>
+                </div>
+
+                {c.company && (
+                  <div className="text-xs text-stone-500 font-medium mt-1">
+                    🏢 {c.company}
+                  </div>
+                )}
+
+                <div className="mt-3 space-y-1.5 text-xs text-stone-600">
+                  <div className="flex items-center gap-2">
+                    <Phone className="w-3.5 h-3.5 text-stone-400" />
+                    <span>{c.phone}</span>
+                  </div>
+                  {c.email && (
+                    <div className="flex items-center gap-2 truncate">
+                      <Mail className="w-3.5 h-3.5 text-stone-400" />
+                      <span className="truncate">{c.email}</span>
+                    </div>
+                  )}
+                  <div className="flex items-start gap-2">
+                    <MapPin className="w-3.5 h-3.5 text-stone-400 flex-shrink-0 mt-0.5" />
+                    <span className="truncate">{c.address}</span>
+                  </div>
+                </div>
+
+                {c.delivery_notes && (
+                  <div className="mt-3 p-2 bg-amber-50/70 border border-amber-200/60 rounded-xl text-[11px] text-amber-900 line-clamp-2">
+                    📌 {c.delivery_notes}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
+                <span>Joined {formatDate(c.join_date)}</span>
+                <span className="font-semibold text-thuso-600 group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
+                  Profile <ChevronRight className="w-3.5 h-3.5" />
+                </span>
+              </div>
+            </Link>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
