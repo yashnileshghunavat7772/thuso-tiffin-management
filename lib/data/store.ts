@@ -240,6 +240,33 @@ export function updateCustomer(
   return store.customers[index];
 }
 
+export function deleteCustomer(id: string): boolean {
+  const store = loadStore();
+  const index = store.customers.findIndex((c) => c.id === id);
+  if (index === -1) return false;
+
+  const deletedCustomer = store.customers[index];
+  store.customers.splice(index, 1);
+
+  // Clean up associated subscriptions
+  store.subscriptions = store.subscriptions.filter((s) => s.customer_id !== id);
+
+  // Clean up associated deliveries
+  store.deliveryRecords = store.deliveryRecords.filter((d) => d.customer_id !== id);
+
+  logAudit({
+    actor_email: "admin@thusotiffin.com",
+    action: "delete_customer",
+    record_type: "customer",
+    record_id: id,
+    previous_values: deletedCustomer,
+    new_values: undefined,
+  });
+
+  saveStore(store);
+  return true;
+}
+
 // ----------------------------------------------------------------------
 // SUBSCRIPTIONS
 // ----------------------------------------------------------------------

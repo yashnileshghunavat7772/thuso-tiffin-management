@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   getCustomerById,
   updateCustomer,
+  deleteCustomer,
   getSubscriptionByCustomerId,
   getCustomerCalendar,
 } from "@/lib/data/store";
@@ -51,5 +52,20 @@ export async function PATCH(
     return NextResponse.json(updated);
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const success = deleteCustomer(params.id);
+    if (!success) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
+    return NextResponse.json({ success: true, message: "Customer deleted successfully" });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

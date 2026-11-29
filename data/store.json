@@ -64,7 +64,7 @@
       "status": "active",
       "join_date": "2026-10-01",
       "created_at": "2026-10-01T09:30:00Z",
-      "updated_at": "2026-10-01T09:30:00Z"
+      "updated_at": "2026-11-29T09:40:16.535Z"
     },
     {
       "id": "cust-004",
@@ -216,7 +216,22 @@
       "updated_at": "2026-11-05T08:00:00Z"
     }
   ],
-  "deliveryRecords": [],
+  "deliveryRecords": [
+    {
+      "id": "del-1795941793739-147",
+      "customer_id": "cust-006",
+      "subscription_id": "sub-006",
+      "delivery_date": "2026-11-29",
+      "meal_type": "lunch",
+      "status": "no_meal",
+      "quantity": 0,
+      "price": 0,
+      "notes": "Customer portal vote: NO",
+      "updated_by": "Neha Kulkarni (Customer)",
+      "created_at": "2026-11-29T08:43:13.739Z",
+      "updated_at": "2026-11-29T08:43:15.906Z"
+    }
+  ],
   "invoices": [
     {
       "id": "inv-2026-11-002",
@@ -311,6 +326,187 @@
   ],
   "payments": [],
   "notifications": [],
-  "auditLogs": [],
+  "auditLogs": [
+    {
+      "id": "audit-1795941793742-160",
+      "actor_email": "Neha Kulkarni (Customer)",
+      "action": "create_delivery_record",
+      "record_type": "delivery_record",
+      "record_id": "del-1795941793739-147",
+      "new_values": {
+        "id": "del-1795941793739-147",
+        "customer_id": "cust-006",
+        "subscription_id": "sub-006",
+        "delivery_date": "2026-11-29",
+        "meal_type": "lunch",
+        "status": "ordered",
+        "quantity": 1,
+        "price": 65,
+        "notes": "Customer portal vote: YES",
+        "updated_by": "Neha Kulkarni (Customer)",
+        "created_at": "2026-11-29T08:43:13.739Z",
+        "updated_at": "2026-11-29T08:43:13.739Z"
+      },
+      "created_at": "2026-11-29T08:43:13.742Z"
+    },
+    {
+      "id": "audit-1795941795906-315",
+      "actor_email": "Neha Kulkarni (Customer)",
+      "action": "update_delivery_status",
+      "record_type": "delivery_record",
+      "record_id": "del-1795941793739-147",
+      "previous_values": {
+        "id": "del-1795941793739-147",
+        "customer_id": "cust-006",
+        "subscription_id": "sub-006",
+        "delivery_date": "2026-11-29",
+        "meal_type": "lunch",
+        "status": "ordered",
+        "quantity": 1,
+        "price": 65,
+        "notes": "Customer portal vote: YES",
+        "updated_by": "Neha Kulkarni (Customer)",
+        "created_at": "2026-11-29T08:43:13.739Z",
+        "updated_at": "2026-11-29T08:43:13.739Z"
+      },
+      "new_values": {
+        "id": "del-1795941793739-147",
+        "customer_id": "cust-006",
+        "subscription_id": "sub-006",
+        "delivery_date": "2026-11-29",
+        "meal_type": "lunch",
+        "status": "no_meal",
+        "quantity": 0,
+        "price": 0,
+        "notes": "Customer portal vote: NO",
+        "updated_by": "Neha Kulkarni (Customer)",
+        "created_at": "2026-11-29T08:43:13.739Z",
+        "updated_at": "2026-11-29T08:43:15.906Z"
+      },
+      "created_at": "2026-11-29T08:43:15.906Z"
+    },
+    {
+      "id": "audit-1795945216514-995",
+      "actor_email": "admin@thusotiffin.com",
+      "action": "update_customer",
+      "record_type": "customer",
+      "record_id": "cust-003",
+      "previous_values": {
+        "id": "cust-003",
+        "customer_number": "THU-003",
+        "name": "Sneha",
+        "phone": "9876099881",
+        "password": "sneha123",
+        "email": "sneha@example.com",
+        "address": "B-12, Green Acres Society, Aundh, Pune - 411007",
+        "company": "Cognizant",
+        "delivery_notes": "Mild spice only, less oil requested.",
+        "status": "active",
+        "join_date": "2026-10-01",
+        "created_at": "2026-10-01T09:30:00Z",
+        "updated_at": "2026-10-01T09:30:00Z"
+      },
+      "new_values": {
+        "id": "cust-003",
+        "customer_number": "THU-003",
+        "name": "Sneha",
+        "phone": "9876099881",
+        "password": "snehanewpass",
+        "email": "sneha@example.com",
+        "address": "B-12, Green Acres Society, Aundh, Pune - 411007",
+        "company": "Cognizant",
+        "delivery_notes": "Mild spice only, less oil requested.",
+        "status": "active",
+        "join_date": "2026-10-01",
+        "created_at": "2026-10-01T09:30:00Z",
+        "updated_at": "2026-11-29T09:40:16.514Z"
+      },
+      "created_at": "2026-11-29T09:40:16.514Z"
+    },
+    {
+      "id": "audit-1795945216535-4",
+      "actor_email": "admin@thusotiffin.com",
+      "action": "update_customer",
+      "record_type": "customer",
+      "record_id": "cust-003",
+      "previous_values": {
+        "id": "cust-003",
+        "customer_number": "THU-003",
+        "name": "Sneha",
+        "phone": "9876099881",
+        "password": "snehanewpass",
+        "email": "sneha@example.com",
+        "address": "B-12, Green Acres Society, Aundh, Pune - 411007",
+        "company": "Cognizant",
+        "delivery_notes": "Mild spice only, less oil requested.",
+        "status": "active",
+        "join_date": "2026-10-01",
+        "created_at": "2026-10-01T09:30:00Z",
+        "updated_at": "2026-11-29T09:40:16.514Z"
+      },
+      "new_values": {
+        "id": "cust-003",
+        "customer_number": "THU-003",
+        "name": "Sneha",
+        "phone": "9876099881",
+        "password": "sneha123",
+        "email": "sneha@example.com",
+        "address": "B-12, Green Acres Society, Aundh, Pune - 411007",
+        "company": "Cognizant",
+        "delivery_notes": "Mild spice only, less oil requested.",
+        "status": "active",
+        "join_date": "2026-10-01",
+        "created_at": "2026-10-01T09:30:00Z",
+        "updated_at": "2026-11-29T09:40:16.535Z"
+      },
+      "created_at": "2026-11-29T09:40:16.535Z"
+    },
+    {
+      "id": "audit-1795945216546-236",
+      "actor_email": "admin@thusotiffin.com",
+      "action": "create_customer",
+      "record_type": "customer",
+      "record_id": "cust-1795945216546",
+      "new_values": {
+        "id": "cust-1795945216546",
+        "customer_number": "THU-007",
+        "name": "Temporary Test User",
+        "phone": "9999900000",
+        "password": "9999900000",
+        "email": "",
+        "address": "Test Address Pune",
+        "company": "",
+        "delivery_notes": "",
+        "status": "active",
+        "join_date": "2026-11-29",
+        "created_at": "2026-11-29T09:40:16.546Z",
+        "updated_at": "2026-11-29T09:40:16.546Z"
+      },
+      "created_at": "2026-11-29T09:40:16.546Z"
+    },
+    {
+      "id": "audit-1795945216555-587",
+      "actor_email": "admin@thusotiffin.com",
+      "action": "delete_customer",
+      "record_type": "customer",
+      "record_id": "cust-1795945216546",
+      "previous_values": {
+        "id": "cust-1795945216546",
+        "customer_number": "THU-007",
+        "name": "Temporary Test User",
+        "phone": "9999900000",
+        "password": "9999900000",
+        "email": "",
+        "address": "Test Address Pune",
+        "company": "",
+        "delivery_notes": "",
+        "status": "active",
+        "join_date": "2026-11-29",
+        "created_at": "2026-11-29T09:40:16.546Z",
+        "updated_at": "2026-11-29T09:40:16.546Z"
+      },
+      "created_at": "2026-11-29T09:40:16.555Z"
+    }
+  ],
   "holidays": []
 }

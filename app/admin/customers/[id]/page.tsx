@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Phone,
@@ -18,12 +18,21 @@ import {
   AlertCircle,
   Edit,
   ExternalLink,
+  Trash2,
+  KeyRound,
+  Lock,
+  Eye,
+  EyeOff,
+  ShieldAlert,
+  ShieldCheck,
+  Save,
 } from "lucide-react";
 import { Customer, Subscription } from "@/types";
 import { formatDate, formatCurrency, cn } from "@/lib/utils";
 
 export default function CustomerProfilePage() {
   const params = useParams();
+  const router = useRouter();
   const customerId = params.id as string;
 
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -31,6 +40,17 @@ export default function CustomerProfilePage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Admin Change Password state
+  const [newPassword, setNewPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // Delete Customer state
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchProfile = async () => {
     setLoading(true);
@@ -74,6 +94,64 @@ export default function CustomerProfilePage() {
       console.error(err);
     } finally {
       setUpdating(false);
+    }
+  };
+
+  const handleAdminChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(null);
+
+    if (!newPassword || newPassword.trim().length < 4) {
+      setPasswordError("New password must be at least 4 characters long");
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      const res = await fetch(`/api/customers/${customerId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: newPassword.trim() }),
+      });
+
+      if (res.ok) {
+        const updated = await res.json();
+        setCustomer(updated);
+        setPasswordSuccess(`Password updated! Customer can now log in using their phone and the new password.`);
+        setNewPassword("");
+        setTimeout(() => setPasswordSuccess(null), 4000);
+      } else {
+        const err = await res.json();
+        setPasswordError(err.error || "Failed to update password");
+      }
+    } catch (err: any) {
+      setPasswordError(err.message || "An error occurred");
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const handleDeleteCustomer = async () => {
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/customers/${customerId}`, {
+        method: "DELETE",
+      });
+
+      if (res.ok) {
+        setToast("Customer deleted successfully");
+        router.push("/admin/customers");
+      } else {
+        const err = await res.json();
+        alert(err.error || "Failed to delete customer");
+        setDeleting(false);
+        setDeleteModalOpen(false);
+      }
+    } catch (err: any) {
+      alert(err.message || "An error occurred while deleting customer");
+      setDeleting(false);
+      setDeleteModalOpen(false);
     }
   };
 
@@ -175,6 +253,14 @@ export default function CustomerProfilePage() {
               <span>View As Customer</span>
               <ExternalLink className="w-3.5 h-3.5 text-stone-400" />
             </Link>
+
+            <button
+              onClick={() => setDeleteModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-colors shadow-2xs"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Customer</span>
+            </button>
           </div>
         </div>
       </div>
@@ -293,6 +379,166 @@ export default function CustomerProfilePage() {
           </div>
         </div>
       </div>
+
+      {/* Customer Login Credentials & Danger Zone */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Change Customer Password */}
+        <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+          <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
+                <KeyRound className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-stone-900">Customer Login &amp; Password</h2>
+                <p className="text-[11px] text-stone-500">Change customer password for portal access</p>
+              </div>
+            </div>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 font-mono">
+              ID: {customer.phone}
+            </span>
+          </div>
+
+          {passwordSuccess && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{passwordSuccess}</span>
+            </div>
+          )}
+
+          {passwordError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{passwordError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleAdminChangePassword} className="space-y-3.5 text-xs">
+            <div>
+              <label className="block font-bold text-stone-700 mb-1">
+                Customer Login ID (Registered Phone)
+              </label>
+              <input
+                type="text"
+                disabled
+                value={customer.phone}
+                className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-100/80 font-mono font-medium text-stone-600 cursor-not-allowed"
+              />
+              <span className="text-[10px] text-stone-400 mt-1 block">
+                The customer uses this phone number as their login User ID.
+              </span>
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1">
+                Set New Password for Customer *
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={4}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new password (min. 4 characters)"
+                  className="w-full pl-3 pr-10 py-2 rounded-xl border border-stone-200 font-medium focus:outline-none focus:border-amber-500 bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-stone-400 hover:text-stone-600"
+                >
+                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPassword}
+              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingPassword ? "Updating..." : "Update Customer Password"}</span>
+            </button>
+          </form>
+        </div>
+
+        {/* Danger Zone: Delete Customer Account */}
+        <div className="bg-white border border-rose-200 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+          <div className="flex items-center gap-2 border-b border-rose-100 pb-3">
+            <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-800 flex items-center justify-center">
+              <ShieldAlert className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-rose-900">Delete Customer Account</h2>
+              <p className="text-[11px] text-stone-500">Permanently delete this customer record</p>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-100 text-xs text-rose-900 leading-relaxed space-y-2">
+            <p className="font-bold">Permanent Deletion Warning:</p>
+            <p className="text-[11px] text-rose-800">
+              Deleting <strong>{customer.name}</strong> ({customer.customer_number}) will permanently remove their customer profile, meal subscriptions, and daily register entries. This action cannot be reversed.
+            </p>
+          </div>
+
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => setDeleteModalOpen(true)}
+              className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete Customer</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Delete Confirmation Modal */}
+      {deleteModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <div>
+              <h3 className="text-lg font-bold text-stone-900">
+                Delete Customer &ldquo;{customer.name}&rdquo;?
+              </h3>
+              <p className="text-xs text-stone-600 mt-1.5 leading-relaxed">
+                Are you sure you want to permanently delete <strong>{customer.name}</strong> ({customer.customer_number})? All meal subscriptions and delivery records will be erased.
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-[11px] font-semibold">
+              ⚠️ Warning: This action cannot be undone.
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-stone-700 hover:bg-stone-50 text-xs font-semibold transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDeleteCustomer}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deleting ? "Deleting..." : "Yes, Delete Customer"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
