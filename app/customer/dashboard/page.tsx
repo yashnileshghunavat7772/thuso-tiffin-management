@@ -164,6 +164,26 @@ export default function CustomerDashboardPage() {
     );
   }
 
+  if (!customer) {
+    return (
+      <div className="bg-white border border-stone-200/90 rounded-3xl p-10 text-center space-y-3 max-w-lg mx-auto shadow-sm">
+        <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
+        <h3 className="text-base font-bold text-stone-900">Account Not Found</h3>
+        <p className="text-xs text-stone-500">
+          This customer profile may have been removed or does not exist.
+        </p>
+        <div className="pt-2">
+          <Link
+            href="/login"
+            className="inline-block px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all"
+          >
+            Go to Customer Login
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const lunchStatus = todayData?.lunch ? getDeliveryStatusDetails(todayData.lunch.status) : null;
   const dinnerStatus = todayData?.dinner ? getDeliveryStatusDetails(todayData.dinner.status) : null;
 

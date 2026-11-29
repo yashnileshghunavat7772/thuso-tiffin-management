@@ -141,6 +141,7 @@ export default function CustomerProfilePage() {
 
       if (res.ok) {
         setToast("Customer deleted successfully");
+        router.refresh();
         router.push("/admin/customers");
       } else {
         const err = await res.json();

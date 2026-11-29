@@ -506,6 +506,52 @@
         "updated_at": "2026-11-29T09:40:16.546Z"
       },
       "created_at": "2026-11-29T09:40:16.555Z"
+    },
+    {
+      "id": "audit-1795946158289-893",
+      "actor_email": "admin@thusotiffin.com",
+      "action": "create_customer",
+      "record_type": "customer",
+      "record_id": "cust-1795946158289",
+      "new_values": {
+        "id": "cust-1795946158289",
+        "customer_number": "THU-007",
+        "name": "Dashboard Test User",
+        "phone": "9888877777",
+        "password": "9888877777",
+        "email": "",
+        "address": "Test Baner Pune",
+        "company": "",
+        "delivery_notes": "",
+        "status": "active",
+        "join_date": "2026-11-29",
+        "created_at": "2026-11-29T09:55:58.289Z",
+        "updated_at": "2026-11-29T09:55:58.289Z"
+      },
+      "created_at": "2026-11-29T09:55:58.289Z"
+    },
+    {
+      "id": "audit-1795946158305-902",
+      "actor_email": "admin@thusotiffin.com",
+      "action": "delete_customer",
+      "record_type": "customer",
+      "record_id": "cust-1795946158289",
+      "previous_values": {
+        "id": "cust-1795946158289",
+        "customer_number": "THU-007",
+        "name": "Dashboard Test User",
+        "phone": "9888877777",
+        "password": "9888877777",
+        "email": "",
+        "address": "Test Baner Pune",
+        "company": "",
+        "delivery_notes": "",
+        "status": "active",
+        "join_date": "2026-11-29",
+        "created_at": "2026-11-29T09:55:58.289Z",
+        "updated_at": "2026-11-29T09:55:58.289Z"
+      },
+      "created_at": "2026-11-29T09:55:58.305Z"
     }
   ],
   "holidays": []

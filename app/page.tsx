@@ -175,57 +175,6 @@ export default function HomePage() {
             </div>
           </div>
         </div>
-
-        {/* Quick Demo Switcher Bar */}
-        <div className="mt-12 w-full max-w-3xl bg-white/70 border border-stone-200/90 rounded-2xl p-5 text-left">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-thuso-600" />
-              <span className="text-xs font-semibold text-stone-800 uppercase tracking-wider">
-                Instant Customer Switcher (Demo View)
-              </span>
-            </div>
-            <span className="text-xs text-stone-500">Click any customer to preview their portal</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <Link
-              href="/customer/dashboard?customer=cust-001"
-              className="p-3 rounded-xl border border-stone-200 bg-white hover:border-thuso-500 hover:bg-thuso-50/50 transition-all text-xs"
-            >
-              <div className="font-semibold text-stone-900">Rahul</div>
-              <div className="text-stone-500 text-[11px] mt-0.5">THU-001 • Today: Lunch Yes, Dinner No</div>
-              <div className="mt-1.5 flex items-center gap-1.5 text-emerald-700 font-medium text-[11px]">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                Lunch Delivered Today
-              </div>
-            </Link>
-
-            <Link
-              href="/customer/dashboard?customer=cust-002"
-              className="p-3 rounded-xl border border-stone-200 bg-white hover:border-thuso-500 hover:bg-thuso-50/50 transition-all text-xs"
-            >
-              <div className="font-semibold text-stone-900">Amit</div>
-              <div className="text-stone-500 text-[11px] mt-0.5">THU-002 • Today: Lunch No, Dinner Yes</div>
-              <div className="mt-1.5 flex items-center gap-1.5 text-blue-700 font-medium text-[11px]">
-                <span className="w-2 h-2 rounded-full bg-blue-500" />
-                Dinner Ordered Tonight
-              </div>
-            </Link>
-
-            <Link
-              href="/customer/dashboard?customer=cust-003"
-              className="p-3 rounded-xl border border-stone-200 bg-white hover:border-thuso-500 hover:bg-thuso-50/50 transition-all text-xs"
-            >
-              <div className="font-semibold text-stone-900">Sneha</div>
-              <div className="text-stone-500 text-[11px] mt-0.5">THU-003 • Today: Lunch Yes, Dinner Yes</div>
-              <div className="mt-1.5 flex items-center gap-1.5 text-emerald-700 font-medium text-[11px]">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                Both Meals Ordered
-              </div>
-            </Link>
-          </div>
-        </div>
       </main>
 
       {/* Footer */}

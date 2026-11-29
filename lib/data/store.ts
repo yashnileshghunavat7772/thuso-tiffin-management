@@ -248,11 +248,20 @@ export function deleteCustomer(id: string): boolean {
   const deletedCustomer = store.customers[index];
   store.customers.splice(index, 1);
 
-  // Clean up associated subscriptions
+  // 1. Clean up associated subscriptions
   store.subscriptions = store.subscriptions.filter((s) => s.customer_id !== id);
 
-  // Clean up associated deliveries
+  // 2. Clean up associated deliveries
   store.deliveryRecords = store.deliveryRecords.filter((d) => d.customer_id !== id);
+
+  // 3. Clean up associated invoices
+  store.invoices = store.invoices.filter((inv) => inv.customer_id !== id);
+
+  // 4. Clean up associated payments
+  store.payments = store.payments.filter((p) => p.customer_id !== id);
+
+  // 5. Clean up associated notifications
+  store.notifications = store.notifications.filter((n) => n.customer_id !== id);
 
   logAudit({
     actor_email: "admin@thusotiffin.com",
@@ -1035,8 +1044,9 @@ export function getAdminDashboardStats() {
   const store = loadStore();
   const todayStr = "2026-11-29"; // current local system date
 
+  const totalCustomers = store.customers.length;
   const activeCustomers = store.customers.filter((c) => c.status === "active").length;
-  const newCustomersThisMonth = store.customers.filter((c) => c.join_date.startsWith("2026-11")).length;
+  const newCustomersThisMonth = store.customers.filter((c) => c.join_date && c.join_date.startsWith("2026-11")).length;
 
   const todayDeliveries = store.deliveryRecords.filter((r) => r.delivery_date === todayStr);
   const lunchDelivered = todayDeliveries.filter((r) => r.meal_type === "lunch" && (r.status === "delivered" || r.status === "ordered" || r.status === "extra")).length;
@@ -1065,6 +1075,7 @@ export function getAdminDashboardStats() {
     }));
 
   return {
+    totalCustomers,
     activeCustomers,
     newCustomersThisMonth,
     lunchDelivered,

@@ -1,3 +1,6 @@
+"use client";
+
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Users,
@@ -14,13 +17,42 @@ import {
   Truck,
   TrendingUp,
 } from "lucide-react";
-import { getAdminDashboardStats } from "@/lib/data/store";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
-export const dynamic = "force-dynamic";
-
 export default function AdminDashboardPage() {
-  const stats = getAdminDashboardStats();
+  const [stats, setStats] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  const fetchStats = () => {
+    fetch("/api/dashboard/stats", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => setStats(data))
+      .catch(console.error)
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    fetchStats();
+    const handleFocus = () => fetchStats();
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, []);
+
+  if (loading && !stats) {
+    return (
+      <div className="py-20 text-center text-xs text-stone-400">
+        Loading operations metrics...
+      </div>
+    );
+  }
+
+  if (!stats) {
+    return (
+      <div className="py-20 text-center text-xs text-stone-400">
+        Unable to load dashboard metrics. Please refresh.
+      </div>
+    );
+  }
 
   const lunchTotal = stats.lunchDelivered + stats.lunchPending;
   const lunchProgress = lunchTotal > 0 ? Math.round((stats.lunchDelivered / lunchTotal) * 100) : 0;
@@ -71,7 +103,9 @@ export default function AdminDashboardPage() {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-extrabold text-stone-900">{stats.activeCustomers}</span>
-            <span className="text-xs text-stone-500 font-medium">customers</span>
+            <span className="text-xs text-stone-500 font-medium">
+              active ({stats.totalCustomers ?? stats.activeCustomers} total)
+            </span>
           </div>
           <div className="mt-2 text-xs text-amber-700 font-medium flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
@@ -159,44 +193,9 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Operational Highlights & Quick Actions Banner */}
-      <div className="bg-[#181c24] text-white rounded-2xl p-6 sm:p-7 shadow-sm border border-stone-800">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-medium border border-amber-500/30">
-              <Clock className="w-3.5 h-3.5" />
-              <span>Daily Meal Register Live</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold">
-              {stats.totalMealsDeliveredToday} Meals Handed Over Today (29 Nov 2026)
-            </h2>
-            <p className="text-xs sm:text-sm text-stone-300 max-w-xl">
-              Remember: Mark both lunch and dinner promptly. Changes instantly reflect on the customer’s personal portal and calendar for full transparency.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-3">
-            <Link
-              href="/admin/daily-register"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs sm:text-sm shadow-md transition-all"
-            >
-              <ClipboardList className="w-4 h-4" />
-              <span>Go to Daily Register</span>
-            </Link>
-            <Link
-              href="/admin/billing"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-medium text-xs sm:text-sm transition-colors border border-white/20"
-            >
-              <Receipt className="w-4 h-4" />
-              <span>Generate Invoices</span>
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* Two Column Section: Recent Payments & Quick Customer Roster */}
+      {/* Secondary Details Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Recent Payments Received */}
+        {/* Recent Payments Feed */}
         <div className="lg:col-span-2 bg-white border border-stone-200/90 rounded-2xl p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-4">
             <div>

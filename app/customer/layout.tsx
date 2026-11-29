@@ -19,21 +19,21 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const CUSTOMER_DEMO_LIST = [
-  { id: "cust-001", name: "Rahul", plan: "Daily Poll Tiffin", tag: "THU-001" },
-  { id: "cust-002", name: "Amit", plan: "Daily Poll Tiffin", tag: "THU-002" },
-  { id: "cust-003", name: "Sneha", plan: "Daily Poll Tiffin", tag: "THU-003" },
-  { id: "cust-004", name: "Priya Patel", plan: "Daily Poll Tiffin", tag: "THU-004" },
-  { id: "cust-005", name: "Ramesh Sharma", plan: "Daily Poll Tiffin", tag: "THU-005" },
-  { id: "cust-006", name: "Neha Kulkarni", plan: "Jain Tiffin", tag: "THU-006" },
-];
+interface CustomerItem {
+  id: string;
+  name: string;
+  customer_number: string;
+  phone?: string;
+  status?: string;
+}
 
 function CustomerPortalInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [activeCustomerId, setActiveCustomerId] = useState<string>("cust-001");
+  const [customerList, setCustomerList] = useState<CustomerItem[]>([]);
+  const [activeCustomerId, setActiveCustomerId] = useState<string>("");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [session, setSession] = useState<{
     role: string;
@@ -55,13 +55,22 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {});
-  }, []);
 
-  useEffect(() => {
-    const custParam = searchParams.get("customer");
-    if (custParam && CUSTOMER_DEMO_LIST.some((c) => c.id === custParam)) {
-      setActiveCustomerId(custParam);
-    }
+    // Fetch live customers from database
+    fetch("/api/customers")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setCustomerList(data);
+          const custParam = searchParams.get("customer");
+          if (custParam && data.some((c: any) => c.id === custParam)) {
+            setActiveCustomerId(custParam);
+          } else if (data.length > 0 && !custParam) {
+            setActiveCustomerId(data[0].id);
+          }
+        }
+      })
+      .catch(() => {});
   }, [searchParams]);
 
   const handleLogout = async () => {
@@ -76,7 +85,12 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
   };
 
   const activeCustomer =
-    CUSTOMER_DEMO_LIST.find((c) => c.id === activeCustomerId) || CUSTOMER_DEMO_LIST[0];
+    customerList.find((c) => c.id === activeCustomerId) ||
+    customerList[0] || {
+      id: activeCustomerId || "cust-01",
+      name: "Customer",
+      customer_number: "THU",
+    };
 
   const handleSelectCustomer = (id: string) => {
     setActiveCustomerId(id);
@@ -161,7 +175,9 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-stone-500">{activeCustomer.tag}</div>
+                      <div className="text-[10px] text-stone-500 font-mono">
+                        {activeCustomer.customer_number}
+                      </div>
                     </div>
                     <ChevronDown className="w-3 h-3 text-stone-400" />
                   </button>
@@ -171,7 +187,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                       <div className="px-3 py-1.5 border-b border-stone-100 text-[11px] font-semibold uppercase text-stone-400">
                         Switch Customer View
                       </div>
-                      {CUSTOMER_DEMO_LIST.map((cust) => (
+                      {customerList.map((cust) => (
                         <button
                           key={cust.id}
                           onClick={() => handleSelectCustomer(cust.id)}
@@ -182,7 +198,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                         >
                           <div>
                             <div>{cust.name}</div>
-                            <div className="text-[10px] text-stone-400">{cust.tag} • {cust.plan}</div>
+                            <div className="text-[10px] text-stone-400 font-mono">{cust.customer_number}</div>
                           </div>
                           {activeCustomerId === cust.id && <CheckCircle2 className="w-4 h-4 text-amber-600" />}
                         </button>
