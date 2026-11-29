@@ -22,7 +22,7 @@ import { formatDate, formatCurrency } from "@/lib/utils";
 
 export default function CustomerProfileViewPage() {
   const searchParams = useSearchParams();
-  const customerId = searchParams.get("customer") || "cust-001";
+  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
 
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -37,7 +37,29 @@ export default function CustomerProfileViewPage() {
   const [passError, setPassError] = useState<string | null>(null);
   const [passSuccess, setPassSuccess] = useState<string | null>(null);
 
+  useEffect(() => {
+    const custParam = searchParams.get("customer");
+    if (custParam) {
+      setCustomerId(custParam);
+    } else {
+      fetch("/api/customers")
+        .then((r) => r.json())
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setCustomerId(data[0].id);
+          } else {
+            setLoading(false);
+          }
+        })
+        .catch(() => setLoading(false));
+    }
+  }, [searchParams]);
+
   const fetchProfile = () => {
+    if (!customerId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     fetch(`/api/customers/${customerId}`)
       .then((res) => res.json())
@@ -50,7 +72,9 @@ export default function CustomerProfileViewPage() {
   };
 
   useEffect(() => {
-    fetchProfile();
+    if (customerId) {
+      fetchProfile();
+    }
   }, [customerId]);
 
   const handleChangePassword = async (e: React.FormEvent) => {

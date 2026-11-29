@@ -11,9 +11,17 @@ import {
   FileText,
   ArrowRight,
   Sparkles,
+  MessageSquare,
+  Download,
+  Share2,
 } from "lucide-react";
-import { Customer } from "@/types";
+import { Customer, Invoice } from "@/types";
 import { formatCurrency } from "@/lib/utils";
+import {
+  shareInvoiceWhatsAppText,
+  shareInvoiceWhatsAppPdf,
+  downloadInvoicePdf,
+} from "@/lib/pdfGenerator";
 
 export default function BillingEnginePage() {
   const router = useRouter();
@@ -28,7 +36,15 @@ export default function BillingEnginePage() {
   const [notes, setNotes] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [successInvoiceId, setSuccessInvoiceId] = useState<string | null>(null);
+  const [generatedInvoice, setGeneratedInvoice] = useState<Invoice | null>(null);
+  const [sharingPdf, setSharingPdf] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 5000);
+  };
 
   useEffect(() => {
     fetch("/api/customers")
@@ -72,6 +88,7 @@ export default function BillingEnginePage() {
     setLoading(true);
     setError(null);
     setSuccessInvoiceId(null);
+    setGeneratedInvoice(null);
 
     try {
       const validCustomItems = extraItems.filter(
@@ -97,6 +114,7 @@ export default function BillingEnginePage() {
       if (res.ok) {
         const inv = await res.json();
         setSuccessInvoiceId(inv.id);
+        setGeneratedInvoice(inv);
       } else {
         const err = await res.json();
         setError(err.error || "Failed to generate invoice");
@@ -117,28 +135,100 @@ export default function BillingEnginePage() {
         </p>
       </div>
 
-      {successInvoiceId && (
-        <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-3">
-          <div className="flex items-center gap-2.5 font-bold text-sm">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-            <span>Invoice Generated Successfully!</span>
+      {toastMessage && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
+          <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {successInvoiceId && generatedInvoice && (
+        <div className="p-5 sm:p-6 rounded-2xl bg-emerald-50 border-2 border-emerald-300 text-emerald-950 space-y-4 shadow-sm animate-in fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-200/80 pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+              <div>
+                <h2 className="font-extrabold text-sm sm:text-base text-emerald-950">
+                  Bill Generated Successfully!
+                </h2>
+                <p className="text-xs text-emerald-800">
+                  Invoice <span className="font-bold">{generatedInvoice.invoice_number}</span> for{" "}
+                  <span className="font-bold">{generatedInvoice.customer?.name}</span> ({generatedInvoice.billing_month})
+                </p>
+              </div>
+            </div>
+
+            <div className="text-left sm:text-right">
+              <div className="text-xs text-emerald-800 font-semibold">Total Bill Amount</div>
+              <div className="text-lg font-black text-emerald-950">
+                {formatCurrency(generatedInvoice.total_amount)}
+              </div>
+            </div>
           </div>
-          <p className="text-xs text-emerald-800">
-            Delivery records were compiled, line items calculated, and the invoice is now visible to the customer.
-          </p>
-          <div className="pt-1 flex items-center gap-3">
+
+          {/* Dual WhatsApp Sharing Options */}
+          <div>
+            <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-900 mb-2">
+              Share Bill with Customer:
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Option 1: Share Text on WhatsApp */}
+              <button
+                type="button"
+                onClick={() => shareInvoiceWhatsAppText(generatedInvoice)}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all hover:shadow"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Share Bill Text on WhatsApp</span>
+              </button>
+
+              {/* Option 2: Share PDF on WhatsApp */}
+              <button
+                type="button"
+                disabled={sharingPdf}
+                onClick={async () => {
+                  setSharingPdf(true);
+                  try {
+                    await shareInvoiceWhatsAppPdf(generatedInvoice, null, (msg) => showToast(msg));
+                  } finally {
+                    setSharingPdf(false);
+                  }
+                }}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#181c24] hover:bg-black text-[#e5a93c] border border-stone-800 font-bold text-xs shadow-sm transition-all hover:shadow disabled:opacity-50"
+              >
+                <FileText className="w-4 h-4 text-[#e5a93c]" />
+                <span>{sharingPdf ? "Preparing PDF..." : "Share Bill PDF on WhatsApp"}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Actions (Download PDF & Full View) */}
+          <div className="pt-2 flex flex-wrap items-center gap-2.5 border-t border-emerald-200/80">
+            <button
+              type="button"
+              onClick={() => {
+                downloadInvoicePdf(generatedInvoice);
+                showToast(`Downloaded Thuso_Invoice_${generatedInvoice.invoice_number}.pdf`);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-900 font-semibold text-xs transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Download PDF</span>
+            </button>
+
             <Link
               href={`/admin/invoices/${successInvoiceId}`}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs font-bold transition-all shadow-sm"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold transition-all shadow-2xs"
             >
-              <span>View & Print PDF Invoice</span>
+              <span>View &amp; Print Bill</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
+
             <Link
               href="/admin/invoices"
-              className="text-xs font-semibold text-emerald-800 hover:underline"
+              className="text-xs font-semibold text-emerald-800 hover:underline ml-auto"
             >
-              Go to all invoices
+              View all invoices →
             </Link>
           </div>
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   Calendar as CalendarIcon,
   Sun,
@@ -387,7 +388,15 @@ export default function DailyRegisterPage() {
         ) : filteredRows.length === 0 ? (
           <div className="py-16 text-center text-stone-500">
             <Info className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-stone-800">No customers found</p>
+            <p className="text-sm font-semibold text-stone-800">No customers registered yet</p>
+            <p className="text-xs text-stone-400 mt-1">Add your customers to start tracking daily lunch & dinner orders.</p>
+            <Link
+              href="/admin/customers/new"
+              className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 bg-thuso-600 hover:bg-thuso-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Add First Customer</span>
+            </Link>
           </div>
         ) : (
           <div className="divide-y divide-stone-100">

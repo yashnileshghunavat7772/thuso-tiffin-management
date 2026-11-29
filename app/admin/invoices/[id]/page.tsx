@@ -10,10 +10,18 @@ import {
   CheckCircle2,
   AlertCircle,
   Share2,
+  FileText,
+  MessageSquare,
+  Download,
 } from "lucide-react";
 import { Invoice, BusinessSettings } from "@/types";
 import { formatCurrency } from "@/lib/utils";
 import InvoiceTemplate from "@/components/InvoiceTemplate";
+import {
+  shareInvoiceWhatsAppText,
+  shareInvoiceWhatsAppPdf,
+  downloadInvoicePdf,
+} from "@/lib/pdfGenerator";
 
 export default function InvoiceDetailPage() {
   const params = useParams();
@@ -28,6 +36,7 @@ export default function InvoiceDetailPage() {
   const [payTxnId, setPayTxnId] = useState<string>("");
   const [payNotes, setPayNotes] = useState<string>("");
   const [savingPayment, setSavingPayment] = useState(false);
+  const [sharingPdf, setSharingPdf] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const fetchInvoice = async () => {
@@ -61,21 +70,29 @@ export default function InvoiceDetailPage() {
     window.print();
   };
 
-  const handleWhatsAppShare = () => {
+  const handleShareText = () => {
     if (!invoice) return;
-    const customerName = invoice.customer?.name || "Customer";
-    const text = encodeURIComponent(
-      `Hello ${customerName}, here is your tiffin invoice from Thuso – Rakhi's Kitchen:\n` +
-      `🧾 Invoice No: ${invoice.invoice_number}\n` +
-      `📅 Billing Period: ${invoice.billing_month}\n` +
-      `💰 Total Amount: ₹${invoice.total_amount}\n` +
-      `✅ Paid: ₹${invoice.paid_amount}\n` +
-      `⏳ Balance Due: ₹${invoice.balance_due}\n\n` +
-      `📲 Please pay via UPI (GPay/PhonePe/Paytm) to: 7875732006 (A/c Name: Rakhi).\n` +
-      `Thank you!`
-    );
-    const phone = invoice.customer?.phone?.replace(/[^0-9]/g, "") || "";
-    window.open(`https://wa.me/${phone ? (phone.length === 10 ? `91${phone}` : phone) : ""}?text=${text}`, "_blank");
+    shareInvoiceWhatsAppText(invoice);
+  };
+
+  const handleSharePdf = async () => {
+    if (!invoice) return;
+    setSharingPdf(true);
+    try {
+      await shareInvoiceWhatsAppPdf(invoice, settings, (msg) => {
+        setToast(msg);
+        setTimeout(() => setToast(null), 5000);
+      });
+    } finally {
+      setSharingPdf(false);
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    if (!invoice) return;
+    const name = downloadInvoicePdf(invoice, settings);
+    setToast(`Downloaded ${name}`);
+    setTimeout(() => setToast(null), 3000);
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -146,13 +163,36 @@ export default function InvoiceDetailPage() {
           <span>Back to Invoices</span>
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Option 1: WhatsApp Text */}
           <button
-            onClick={handleWhatsAppShare}
+            onClick={handleShareText}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs"
+            title="Share bill details as text message on WhatsApp"
           >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>Send on WhatsApp</span>
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>WhatsApp Text</span>
+          </button>
+
+          {/* Option 2: WhatsApp PDF */}
+          <button
+            onClick={handleSharePdf}
+            disabled={sharingPdf}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#181c24] hover:bg-black text-[#e5a93c] border border-stone-800 text-xs font-bold transition-all shadow-xs disabled:opacity-50"
+            title="Share official invoice PDF on WhatsApp"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#e5a93c]" />
+            <span>{sharingPdf ? "Preparing..." : "WhatsApp PDF"}</span>
+          </button>
+
+          {/* Download PDF file */}
+          <button
+            onClick={handleDownloadPdf}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors shadow-2xs"
+            title="Download PDF file to computer or phone"
+          >
+            <Download className="w-3.5 h-3.5 text-stone-500" />
+            <span>Download PDF</span>
           </button>
 
           {invoice.balance_due > 0 && (
@@ -167,10 +207,10 @@ export default function InvoiceDetailPage() {
 
           <button
             onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors shadow-2xs"
           >
             <Printer className="w-3.5 h-3.5 text-stone-500" />
-            <span>Print / Save as PDF</span>
+            <span>Print</span>
           </button>
         </div>
       </div>

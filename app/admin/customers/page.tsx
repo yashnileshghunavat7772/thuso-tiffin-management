@@ -101,8 +101,17 @@ export default function CustomersPage() {
         ) : customers.length === 0 ? (
           <div className="col-span-full bg-white border border-stone-200 rounded-2xl p-12 text-center text-stone-500">
             <Users className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-            <p className="font-semibold text-stone-800">No customers found</p>
-            <p className="text-xs text-stone-400 mt-1">Try adjusting your search criteria</p>
+            <p className="font-semibold text-stone-800">{search || statusFilter !== "all" ? "No matching customers found" : "No customers registered yet"}</p>
+            <p className="text-xs text-stone-400 mt-1">{search || statusFilter !== "all" ? "Try adjusting your search criteria" : "Get started by adding your first tiffin subscriber."}</p>
+            {!search && statusFilter === "all" && (
+              <Link
+                href="/admin/customers/new"
+                className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs font-bold shadow-sm transition-all"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Add First Customer</span>
+              </Link>
+            )}
           </div>
         ) : (
           customers.map((c) => (

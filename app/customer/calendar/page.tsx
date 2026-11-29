@@ -23,7 +23,7 @@ import { formatCurrency, formatDate, getDeliveryStatusDetails, cn } from "@/lib/
 
 export default function CustomerCalendarPage() {
   const searchParams = useSearchParams();
-  const customerId = searchParams.get("customer") || "cust-001";
+  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
 
   const [year, setYear] = useState(2026);
   const [month, setMonth] = useState(11); // November
@@ -31,7 +31,29 @@ export default function CustomerCalendarPage() {
   const [loading, setLoading] = useState(true);
   const [selectedDayDetail, setSelectedDayDetail] = useState<any>(null);
 
+  useEffect(() => {
+    const custParam = searchParams.get("customer");
+    if (custParam) {
+      setCustomerId(custParam);
+    } else {
+      fetch("/api/customers")
+        .then((r) => r.json())
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setCustomerId(data[0].id);
+          } else {
+            setLoading(false);
+          }
+        })
+        .catch(() => setLoading(false));
+    }
+  }, [searchParams]);
+
   const fetchCalendar = async (y: number, m: number) => {
+    if (!customerId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch(`/api/customers/${customerId}?calendar=true&year=${y}&month=${m}`);
@@ -47,7 +69,9 @@ export default function CustomerCalendarPage() {
   };
 
   useEffect(() => {
-    fetchCalendar(year, month);
+    if (customerId) {
+      fetchCalendar(year, month);
+    }
   }, [customerId, year, month]);
 
   const handleMonthChange = (delta: number) => {

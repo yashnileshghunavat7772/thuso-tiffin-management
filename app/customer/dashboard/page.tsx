@@ -37,7 +37,7 @@ import {
 
 export default function CustomerDashboardPage() {
   const searchParams = useSearchParams();
-  const customerId = searchParams.get("customer") || "cust-001";
+  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
 
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -59,7 +59,29 @@ export default function CustomerDashboardPage() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  useEffect(() => {
+    const custParam = searchParams.get("customer");
+    if (custParam) {
+      setCustomerId(custParam);
+    } else {
+      fetch("/api/customers")
+        .then((r) => r.json())
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setCustomerId(data[0].id);
+          } else {
+            setLoading(false);
+          }
+        })
+        .catch(() => setLoading(false));
+    }
+  }, [searchParams]);
+
   const fetchCustomerData = async () => {
+    if (!customerId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       // 1. Customer & Calendar
@@ -73,6 +95,8 @@ export default function CustomerDashboardPage() {
         // Find today's record (day 29)
         const today = data.calendar?.days?.find((d: any) => d.date === "2026-11-29");
         setTodayData(today);
+      } else {
+        setCustomer(null);
       }
 
       // 2. Customer Invoices
@@ -89,7 +113,9 @@ export default function CustomerDashboardPage() {
   };
 
   useEffect(() => {
-    fetchCustomerData();
+    if (customerId) {
+      fetchCustomerData();
+    }
   }, [customerId]);
 
   const activeInvoice = invoices.find((inv) => inv.balance_due > 0) || invoices[0];

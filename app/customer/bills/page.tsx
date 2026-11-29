@@ -8,18 +8,41 @@ import Link from "next/link";
 import { Receipt, Eye, CreditCard, CheckCircle2, Download } from "lucide-react";
 import { Invoice } from "@/types";
 import { formatCurrency, formatDate, getInvoiceStatusDetails, cn } from "@/lib/utils";
+import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 
 export default function CustomerBillsPage() {
   const searchParams = useSearchParams();
-  const customerId = searchParams.get("customer") || "cust-001";
+  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const custParam = searchParams.get("customer");
+    if (custParam) {
+      setCustomerId(custParam);
+    } else {
+      fetch("/api/customers")
+        .then((r) => r.json())
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setCustomerId(data[0].id);
+          } else {
+            setLoading(false);
+          }
+        })
+        .catch(() => setLoading(false));
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!customerId) {
+      setLoading(false);
+      return;
+    }
     fetch(`/api/invoices?customerId=${customerId}`)
       .then((res) => res.json())
-      .then((data) => setInvoices(data))
+      .then((data) => setInvoices(Array.isArray(data) ? data : []))
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [customerId]);
@@ -84,13 +107,24 @@ export default function CustomerBillsPage() {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <Link
-                          href={`/admin/invoices/${inv.id}`}
-                          className="font-semibold text-thuso-600 hover:underline inline-flex items-center gap-1"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>View Invoice</span>
-                        </Link>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => downloadInvoicePdf(inv)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors"
+                            title="Download PDF Invoice"
+                          >
+                            <Download className="w-3 h-3 text-stone-500" />
+                            <span>PDF</span>
+                          </button>
+                          <Link
+                            href={`/admin/invoices/${inv.id}`}
+                            className="font-semibold text-thuso-600 hover:underline inline-flex items-center gap-1 text-xs"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

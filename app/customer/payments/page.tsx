@@ -10,15 +10,37 @@ import { formatCurrency, formatDate, getPaymentMethodLabel } from "@/lib/utils";
 
 export default function CustomerPaymentsPage() {
   const searchParams = useSearchParams();
-  const customerId = searchParams.get("customer") || "cust-001";
+  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
 
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const custParam = searchParams.get("customer");
+    if (custParam) {
+      setCustomerId(custParam);
+    } else {
+      fetch("/api/customers")
+        .then((r) => r.json())
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setCustomerId(data[0].id);
+          } else {
+            setLoading(false);
+          }
+        })
+        .catch(() => setLoading(false));
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!customerId) {
+      setLoading(false);
+      return;
+    }
     fetch(`/api/payments?customerId=${customerId}`)
       .then((res) => res.json())
-      .then((data) => setPayments(data))
+      .then((data) => setPayments(Array.isArray(data) ? data : []))
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [customerId]);

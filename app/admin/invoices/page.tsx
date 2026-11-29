@@ -12,14 +12,26 @@ import {
   Clock,
   AlertCircle,
   Download,
+  MessageSquare,
+  Sparkles,
 } from "lucide-react";
 import { Invoice } from "@/types";
 import { formatCurrency, formatDate, getInvoiceStatusDetails, cn } from "@/lib/utils";
+import {
+  shareInvoiceWhatsAppText,
+  shareInvoiceWhatsAppPdf,
+} from "@/lib/pdfGenerator";
 
 export default function InvoicesListPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 4000);
+  };
 
   useEffect(() => {
     fetch(`/api/invoices?status=${statusFilter}`)
@@ -31,6 +43,13 @@ export default function InvoicesListPage() {
 
   return (
     <div className="space-y-6">
+      {toast && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
+          <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-900">Invoices & Billing</h1>
@@ -121,13 +140,31 @@ export default function InvoicesListPage() {
                       </td>
                       <td className="py-3.5 px-4 text-stone-500">{formatDate(inv.due_date)}</td>
                       <td className="py-3.5 px-4 text-right">
-                        <Link
-                          href={`/admin/invoices/${inv.id}`}
-                          className="inline-flex items-center gap-1 font-semibold text-thuso-600 hover:text-thuso-700 hover:underline"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>View PDF</span>
-                        </Link>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => shareInvoiceWhatsAppText(inv)}
+                            title="Share Bill Text on WhatsApp"
+                            className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => shareInvoiceWhatsAppPdf(inv, null, showToast)}
+                            title="Share Bill PDF on WhatsApp"
+                            className="p-1.5 rounded-lg text-amber-700 hover:text-amber-800 hover:bg-amber-50 transition-colors"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                          </button>
+                          <Link
+                            href={`/admin/invoices/${inv.id}`}
+                            className="inline-flex items-center gap-1 font-semibold text-thuso-600 hover:text-thuso-700 hover:underline ml-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

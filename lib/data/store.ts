@@ -47,19 +47,23 @@ const DB_FILE_PATH =
 let memoryStore: StoreData | null = null;
 
 function loadStore(): StoreData {
-  if (memoryStore) return memoryStore;
-
   try {
     if (fs.existsSync(DB_FILE_PATH)) {
       const fileContent = fs.readFileSync(DB_FILE_PATH, "utf-8");
-      memoryStore = JSON.parse(fileContent);
-      return memoryStore!;
+      if (fileContent && fileContent.trim().length > 0) {
+        memoryStore = JSON.parse(fileContent);
+        return memoryStore!;
+      }
     }
   } catch (err) {
-    console.warn("Could not read local store.json, initializing from seed data", err);
+    console.warn("Could not read local store.json, using fallback", err);
   }
 
-  // Initialize with seed data
+  if (memoryStore) {
+    return memoryStore;
+  }
+
+  // Initialize with seed data (clean: 0 dummy customers)
   memoryStore = {
     settings: initialBusinessSettings,
     customers: initialCustomers,
@@ -154,7 +158,15 @@ export function createCustomer(data: {
   extra_meal_rate?: number;
 }): { customer: Customer; subscription: Subscription } {
   const store = loadStore();
-  const nextNum = store.customers.length + 1;
+  const maxNumber = store.customers.reduce((max, c) => {
+    const match = c.customer_number?.match(/THU-(\d+)/);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      return num > max ? num : max;
+    }
+    return max;
+  }, 0);
+  const nextNum = maxNumber + 1;
   const custNumber = `THU-${nextNum.toString().padStart(3, "0")}`;
   const now = new Date().toISOString();
   const todayStr = now.slice(0, 10);

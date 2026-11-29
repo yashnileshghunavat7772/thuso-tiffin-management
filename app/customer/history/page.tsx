@@ -9,13 +9,35 @@ import { formatDate, formatCurrency, getDeliveryStatusDetails, cn } from "@/lib/
 
 export default function CustomerHistoryPage() {
   const searchParams = useSearchParams();
-  const customerId = searchParams.get("customer") || "cust-001";
+  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
 
   const [calendarData, setCalendarData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [filterMeal, setFilterMeal] = useState("all");
 
   useEffect(() => {
+    const custParam = searchParams.get("customer");
+    if (custParam) {
+      setCustomerId(custParam);
+    } else {
+      fetch("/api/customers")
+        .then((r) => r.json())
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setCustomerId(data[0].id);
+          } else {
+            setLoading(false);
+          }
+        })
+        .catch(() => setLoading(false));
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!customerId) {
+      setLoading(false);
+      return;
+    }
     fetch(`/api/customers/${customerId}?calendar=true&year=2026&month=11`)
       .then((res) => res.json())
       .then((data) => setCalendarData(data.calendar))
