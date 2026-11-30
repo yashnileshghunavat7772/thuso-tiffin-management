@@ -40,6 +40,9 @@ export async function GET() {
       ...health,
       directSelect: directSelectResult,
       settingsCheck: authUserResult,
+      envKeys: Object.keys(process.env).filter((k) =>
+        k.includes("SUPABASE") || k.includes("POSTGRES") || k.includes("DATABASE") || k.includes("VERCEL")
+      ),
     });
   } catch (error: any) {
     console.error("GET /api/database/health error:", error);
