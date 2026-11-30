@@ -18,6 +18,7 @@ import { Invoice, BusinessSettings } from "@/types";
 import { formatCurrency } from "@/lib/utils";
 import InvoiceTemplate from "@/components/InvoiceTemplate";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
+import RazorpayCheckoutButton from "@/components/RazorpayCheckoutButton";
 import {
   shareInvoiceWhatsAppText,
   shareInvoiceWhatsAppPdf,
@@ -193,13 +194,29 @@ export default function InvoiceDetailPage() {
           </button>
 
           {invoice.balance_due > 0 && (
-            <button
-              onClick={() => setPayModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs font-bold transition-all shadow-xs"
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Record Payment</span>
-            </button>
+            <>
+              <RazorpayCheckoutButton
+                amount={invoice.balance_due}
+                invoiceId={invoice.id}
+                invoiceNumber={invoice.invoice_number}
+                customerId={invoice.customer_id}
+                customerName={invoice.customer?.name}
+                customerPhone={invoice.customer?.phone}
+                customerEmail={invoice.customer?.email}
+                buttonText="Pay with Razorpay"
+                onSuccess={() => {
+                  setToast("Payment successful! Balance updated.");
+                  fetchInvoice();
+                }}
+              />
+              <button
+                onClick={() => setPayModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold transition-all shadow-xs"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>Record Offline Payment</span>
+              </button>
+            </>
           )}
 
           <button

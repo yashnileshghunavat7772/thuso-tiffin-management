@@ -10,6 +10,7 @@ import { Invoice } from "@/types";
 import { formatCurrency, formatDate, getInvoiceStatusDetails, cn } from "@/lib/utils";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import InvoiceTemplate from "@/components/InvoiceTemplate";
+import RazorpayCheckoutButton from "@/components/RazorpayCheckoutButton";
 
 export default function CustomerBillsPage() {
   const searchParams = useSearchParams();
@@ -120,6 +121,23 @@ export default function CustomerBillsPage() {
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-2">
+                          {inv.balance_due > 0 && (
+                            <RazorpayCheckoutButton
+                              amount={inv.balance_due}
+                              invoiceId={inv.id}
+                              invoiceNumber={inv.invoice_number}
+                              customerId={inv.customer_id}
+                              customerName={inv.customer?.name}
+                              customerPhone={inv.customer?.phone}
+                              customerEmail={inv.customer?.email}
+                              buttonText="Pay Now"
+                              className="py-1 px-2.5 text-[11px]"
+                              onSuccess={() => {
+                                alert("Payment successful! Your meal bill has been marked paid.");
+                                window.location.reload();
+                              }}
+                            />
+                          )}
                           <button
                             type="button"
                             onClick={() => downloadInvoicePdf(inv)}
@@ -164,6 +182,22 @@ export default function CustomerBillsPage() {
               </div>
 
               <div className="flex items-center gap-2">
+                {viewInvoice.balance_due > 0 && (
+                  <RazorpayCheckoutButton
+                    amount={viewInvoice.balance_due}
+                    invoiceId={viewInvoice.id}
+                    invoiceNumber={viewInvoice.invoice_number}
+                    customerId={viewInvoice.customer_id}
+                    customerName={viewInvoice.customer?.name}
+                    customerPhone={viewInvoice.customer?.phone}
+                    customerEmail={viewInvoice.customer?.email}
+                    buttonText={`Pay ₹${viewInvoice.balance_due}`}
+                    onSuccess={() => {
+                      alert("Payment successful! Your meal bill has been marked paid.");
+                      window.location.reload();
+                    }}
+                  />
+                )}
                 <button
                   type="button"
                   onClick={() => downloadInvoicePdf(viewInvoice)}
