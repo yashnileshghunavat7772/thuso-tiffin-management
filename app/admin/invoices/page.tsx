@@ -17,16 +17,16 @@ import {
 } from "lucide-react";
 import { Invoice } from "@/types";
 import { formatCurrency, formatDate, getInvoiceStatusDetails, cn } from "@/lib/utils";
-import {
-  shareInvoiceWhatsAppText,
-  shareInvoiceWhatsAppPdf,
-} from "@/lib/pdfGenerator";
+import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 
 export default function InvoicesListPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [toast, setToast] = useState<string | null>(null);
+  const [shareTargetInvoice, setShareTargetInvoice] = useState<Invoice | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -143,15 +143,23 @@ export default function InvoicesListPage() {
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => shareInvoiceWhatsAppText(inv)}
-                            title="Share Bill Text on WhatsApp"
+                            onClick={() => {
+                              setShareTargetInvoice(inv);
+                              setShareModalMode("text");
+                              setShareModalOpen(true);
+                            }}
+                            title="Share Bill on WhatsApp (Text or PDF)"
                             className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => shareInvoiceWhatsAppPdf(inv, null, showToast)}
+                            onClick={() => {
+                              setShareTargetInvoice(inv);
+                              setShareModalMode("pdf");
+                              setShareModalOpen(true);
+                            }}
                             title="Share Bill PDF on WhatsApp"
                             className="p-1.5 rounded-lg text-amber-700 hover:text-amber-800 hover:bg-amber-50 transition-colors"
                           >
@@ -174,6 +182,14 @@ export default function InvoicesListPage() {
           </table>
         </div>
       </div>
+
+      <WhatsAppShareModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        invoice={shareTargetInvoice}
+        initialMode={shareModalMode}
+        onNotify={showToast}
+      />
     </div>
   );
 }

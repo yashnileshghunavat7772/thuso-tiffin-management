@@ -480,33 +480,37 @@ export function formatWhatsAppInvoiceText(invoice: Invoice): string {
 }
 
 /**
- * Option 1: Share Invoice on WhatsApp as Text Breakdown.
+ * Normalizes any Indian/international phone string into a clean WhatsApp phone format (e.g. "919922144556")
  */
-export function shareInvoiceWhatsAppText(invoice: Invoice) {
-  const text = formatWhatsAppInvoiceText(invoice);
-  const rawPhone = invoice.customer?.phone?.replace(/[^0-9]/g, "") || "";
-  const phone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
-  const url = `https://wa.me/${phone ? phone : ""}?text=${encodeURIComponent(text)}`;
-  window.open(url, "_blank");
+export function formatWhatsAppPhone(phoneStr?: string): string {
+  if (!phoneStr) return "";
+  const digits = phoneStr.replace(/[^0-9]/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+  if (digits.length === 12 && digits.startsWith("91")) return digits;
+  return digits;
 }
 
 /**
- * Option 2: Share Invoice on WhatsApp as PDF.
- * If Web Share API with files is supported (mobile Chrome/Safari/Edge), it attaches the PDF directly.
- * Otherwise, it downloads the PDF file to the device and opens WhatsApp with the bill link and instructions.
+ * Builds a direct wa.me link for a given phone and text message.
  */
-export async function shareInvoiceWhatsAppPdf(
-  invoice: Invoice,
-  settings?: BusinessSettings | null,
-  onNotify?: (msg: string) => void
-): Promise<{ success: boolean; method: "native_share" | "download_and_whatsapp" }> {
+export function getWhatsAppShareUrl(phone: string, text: string): string {
+  const clean = formatWhatsAppPhone(phone);
+  return `https://wa.me/${clean ? clean : ""}?text=${encodeURIComponent(text)}`;
+}
+
+/**
+ * Formats the official message accompanying the PDF invoice.
+ */
+export function formatWhatsAppPdfText(invoice: Invoice): string {
   const customerName = invoice.customer?.name || "Customer";
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const onlineBillUrl = origin
+  const onlineBillUrl = origin && invoice.customer_id
     ? `${origin}/customer/bills?customer=${invoice.customer_id}`
     : "";
 
-  const text =
+  return (
     `*THUSO – Rakhi's Kitchen*\n` +
     `*Official Invoice PDF - ${invoice.invoice_number}*\n` +
     `═══════════════════════\n` +
@@ -519,45 +523,47 @@ export async function shareInvoiceWhatsAppPdf(
       ? `📄 *View & Download Bill Online:*\n${onlineBillUrl}\n\n`
       : `\n`) +
     `📲 *UPI Payment:* 7875732006 (Rakhi)\n\n` +
-    `Thank you! 🙏`;
+    `Thank you! 🙏`
+  );
+}
 
-  const pdfFile = getInvoicePdfFile(invoice, settings);
+/**
+ * Option 1: Share Invoice on WhatsApp as Text Breakdown.
+ * Can be sent directly to registered phone or custom number.
+ */
+export function shareInvoiceWhatsAppText(invoice: Invoice, targetPhone?: string) {
+  const text = formatWhatsAppInvoiceText(invoice);
+  const phoneToUse = targetPhone !== undefined ? targetPhone : invoice.customer?.phone || "";
+  const url = getWhatsAppShareUrl(phoneToUse, text);
+  window.open(url, "_blank");
+}
 
-  // 1. Try Mobile / Modern Web Share API (native WhatsApp file sharing)
-  if (
-    typeof navigator !== "undefined" &&
-    navigator.canShare &&
-    navigator.canShare({ files: [pdfFile] })
-  ) {
-    try {
-      await navigator.share({
-        files: [pdfFile],
-        title: `Thuso Invoice ${invoice.invoice_number}`,
-        text: text,
-      });
-      return { success: true, method: "native_share" };
-    } catch (err: any) {
-      if (err.name === "AbortError") {
-        // User cancelled the share dialog
-        return { success: false, method: "native_share" };
-      }
-      console.warn("navigator.share failed, falling back to download + wa.me:", err);
-    }
-  }
+/**
+ * Option 2: Share Invoice on WhatsApp as PDF.
+ * Downloads the PDF to device and opens direct wa.me chat for the customer contact with message & online bill link.
+ */
+export async function shareInvoiceWhatsAppPdf(
+  invoice: Invoice,
+  settings?: BusinessSettings | null,
+  onNotify?: (msg: string) => void,
+  targetPhone?: string
+): Promise<{ success: boolean; method: "direct_whatsapp" | "native_share" }> {
+  const text = formatWhatsAppPdfText(invoice);
+  const phoneToUse = targetPhone !== undefined ? targetPhone : invoice.customer?.phone || "";
 
-  // 2. Fallback: Automatically download the PDF and open WhatsApp Web/App
+  // 1. Download PDF file to user's device so it is ready to attach
   downloadInvoicePdf(invoice, settings);
 
-  const rawPhone = invoice.customer?.phone?.replace(/[^0-9]/g, "") || "";
-  const phone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
-  const whatsappUrl = `https://wa.me/${phone ? phone : ""}?text=${encodeURIComponent(text)}`;
+  // 2. Open direct WhatsApp chat with the customer's contact via wa.me
+  const whatsappUrl = getWhatsAppShareUrl(phoneToUse, text);
   window.open(whatsappUrl, "_blank");
 
   if (onNotify) {
+    const contactName = invoice.customer?.name || "Customer";
     onNotify(
-      `PDF downloaded! Simply attach or drag Thuso_Invoice_${invoice.invoice_number}.pdf into the WhatsApp chat that opened.`
+      `PDF downloaded! Opened WhatsApp chat for ${contactName}. Simply attach Thuso_Invoice_${invoice.invoice_number}.pdf and press Send.`
     );
   }
 
-  return { success: true, method: "download_and_whatsapp" };
+  return { success: true, method: "direct_whatsapp" };
 }

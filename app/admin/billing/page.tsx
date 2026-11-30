@@ -22,6 +22,7 @@ import {
   shareInvoiceWhatsAppPdf,
   downloadInvoicePdf,
 } from "@/lib/pdfGenerator";
+import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 
 export default function BillingEnginePage() {
   const router = useRouter();
@@ -38,6 +39,8 @@ export default function BillingEnginePage() {
   const [successInvoiceId, setSuccessInvoiceId] = useState<string | null>(null);
   const [generatedInvoice, setGeneratedInvoice] = useState<Invoice | null>(null);
   const [sharingPdf, setSharingPdf] = useState<boolean>(false);
+  const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
+  const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -175,7 +178,10 @@ export default function BillingEnginePage() {
               {/* Option 1: Share Text on WhatsApp */}
               <button
                 type="button"
-                onClick={() => shareInvoiceWhatsAppText(generatedInvoice)}
+                onClick={() => {
+                  setShareModalMode("text");
+                  setShareModalOpen(true);
+                }}
                 className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all hover:shadow"
               >
                 <MessageSquare className="w-4 h-4" />
@@ -185,19 +191,14 @@ export default function BillingEnginePage() {
               {/* Option 2: Share PDF on WhatsApp */}
               <button
                 type="button"
-                disabled={sharingPdf}
-                onClick={async () => {
-                  setSharingPdf(true);
-                  try {
-                    await shareInvoiceWhatsAppPdf(generatedInvoice, null, (msg) => showToast(msg));
-                  } finally {
-                    setSharingPdf(false);
-                  }
+                onClick={() => {
+                  setShareModalMode("pdf");
+                  setShareModalOpen(true);
                 }}
-                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#181c24] hover:bg-black text-[#e5a93c] border border-stone-800 font-bold text-xs shadow-sm transition-all hover:shadow disabled:opacity-50"
+                className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#181c24] hover:bg-black text-[#e5a93c] border border-stone-800 font-bold text-xs shadow-sm transition-all hover:shadow"
               >
                 <FileText className="w-4 h-4 text-[#e5a93c]" />
-                <span>{sharingPdf ? "Preparing PDF..." : "Share Bill PDF on WhatsApp"}</span>
+                <span>Share Bill PDF on WhatsApp</span>
               </button>
             </div>
           </div>
@@ -450,6 +451,14 @@ export default function BillingEnginePage() {
           </div>
         </form>
       </div>
+
+      <WhatsAppShareModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        invoice={generatedInvoice}
+        initialMode={shareModalMode}
+        onNotify={showToast}
+      />
     </div>
   );
 }

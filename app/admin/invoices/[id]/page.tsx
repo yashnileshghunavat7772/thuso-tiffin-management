@@ -17,6 +17,7 @@ import {
 import { Invoice, BusinessSettings } from "@/types";
 import { formatCurrency } from "@/lib/utils";
 import InvoiceTemplate from "@/components/InvoiceTemplate";
+import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 import {
   shareInvoiceWhatsAppText,
   shareInvoiceWhatsAppPdf,
@@ -37,6 +38,8 @@ export default function InvoiceDetailPage() {
   const [payNotes, setPayNotes] = useState<string>("");
   const [savingPayment, setSavingPayment] = useState(false);
   const [sharingPdf, setSharingPdf] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
   const [toast, setToast] = useState<string | null>(null);
 
   const fetchInvoice = async () => {
@@ -72,20 +75,14 @@ export default function InvoiceDetailPage() {
 
   const handleShareText = () => {
     if (!invoice) return;
-    shareInvoiceWhatsAppText(invoice);
+    setShareModalMode("text");
+    setShareModalOpen(true);
   };
 
-  const handleSharePdf = async () => {
+  const handleSharePdf = () => {
     if (!invoice) return;
-    setSharingPdf(true);
-    try {
-      await shareInvoiceWhatsAppPdf(invoice, settings, (msg) => {
-        setToast(msg);
-        setTimeout(() => setToast(null), 5000);
-      });
-    } finally {
-      setSharingPdf(false);
-    }
+    setShareModalMode("pdf");
+    setShareModalOpen(true);
   };
 
   const handleDownloadPdf = () => {
@@ -309,6 +306,18 @@ export default function InvoiceDetailPage() {
           </div>
         </div>
       )}
+
+      <WhatsAppShareModal
+        isOpen={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        invoice={invoice}
+        initialMode={shareModalMode}
+        settings={settings}
+        onNotify={(msg) => {
+          setToast(msg);
+          setTimeout(() => setToast(null), 5000);
+        }}
+      />
     </div>
   );
 }
