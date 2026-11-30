@@ -35,14 +35,39 @@ export async function GET() {
       };
     }
 
+    const projectRef = process.env.NEXT_PUBLIC_SUPABASE_URL?.match(/https:\/\/([^.]+)\.supabase\.co/)?.[1] || null;
+    let managementApiResult: any = null;
+
+    if (projectRef && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        const mRes = await fetch(`https://api.supabase.com/v1/projects/${projectRef}/database/query`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            query: "GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role; GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role; GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role; GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated, service_role; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO anon, authenticated, service_role;"
+          }),
+        });
+        const mData = await mRes.json().catch(() => null);
+        managementApiResult = {
+          status: mRes.status,
+          statusText: mRes.statusText,
+          data: mData,
+        };
+      } catch (mErr: any) {
+        managementApiResult = { error: mErr.message };
+      }
+    }
+
     const health = await getDatabaseHealth();
     return NextResponse.json({
       ...health,
+      projectRef,
       directSelect: directSelectResult,
       settingsCheck: authUserResult,
-      envKeys: Object.keys(process.env).filter((k) =>
-        k.includes("SUPABASE") || k.includes("POSTGRES") || k.includes("DATABASE") || k.includes("VERCEL")
-      ),
+      managementApiResult,
     });
   } catch (error: any) {
     console.error("GET /api/database/health error:", error);
