@@ -249,6 +249,24 @@ export async function updateBusinessSettings(
 // ----------------------------------------------------------------------
 // CUSTOMERS
 // ----------------------------------------------------------------------
+function formatCustomerRecord(c: any): Customer {
+  if (!c) return c;
+  let password = c.password || c.phone?.replace(/[^0-9]/g, "").slice(-10) || "123456";
+  let cleanNotes = c.delivery_notes || "";
+  if (c.delivery_notes && c.delivery_notes.includes("<!--PWD:")) {
+    const match = c.delivery_notes.match(/<!--PWD:(.*?)-->/);
+    if (match && match[1]) {
+      password = match[1];
+    }
+    cleanNotes = c.delivery_notes.replace(/<!--PWD:.*?-->/g, "").trim();
+  }
+  return {
+    ...c,
+    password,
+    delivery_notes: cleanNotes,
+  };
+}
+
 export async function getCustomers(filter?: {
   status?: string;
   query?: string;
@@ -266,7 +284,7 @@ export async function getCustomers(filter?: {
       throw new Error(`Failed to fetch customers: ${error.message}`);
     }
 
-    let list = (data || []) as Customer[];
+    let list = (data || []).map(formatCustomerRecord);
     if (filter?.query && filter.query.trim()) {
       const queryStr = filter.query.toLowerCase().trim();
       list = list.filter(
@@ -311,7 +329,7 @@ export async function getCustomerById(id: string): Promise<Customer | null> {
       console.error(`Supabase error in getCustomerById(${id}):`, error);
       throw new Error(`Failed to get customer: ${error.message}`);
     }
-    return data as Customer | null;
+    return formatCustomerRecord(data);
   }
 
   const store = loadLocalStore();
@@ -360,6 +378,12 @@ export async function createCustomer(data: {
     const nextNum = maxNumber + 1;
     const custNumber = `THU-${nextNum.toString().padStart(3, "0")}`;
 
+    let notes = data.delivery_notes || "";
+    if ((data as any).password) {
+      const p = String((data as any).password).trim();
+      notes = notes ? `${notes} <!--PWD:${p}-->` : `<!--PWD:${p}-->`;
+    }
+
     const customerRow = {
       id: customerId,
       customer_number: custNumber,
@@ -368,7 +392,7 @@ export async function createCustomer(data: {
       email: data.email || null,
       address: data.address,
       company: data.company || null,
-      delivery_notes: data.delivery_notes || null,
+      delivery_notes: notes || null,
       status: "active",
       join_date: todayStr,
       created_at: now,
@@ -415,7 +439,7 @@ export async function createCustomer(data: {
       new_values: customerRow,
     });
 
-    return { customer: customerRow as Customer, subscription: subscriptionRow as Subscription };
+    return { customer: formatCustomerRecord(customerRow), subscription: subscriptionRow as Subscription };
   }
 
   // Local fallback
@@ -478,9 +502,24 @@ export async function updateCustomer(
 ): Promise<Customer | null> {
   const supabase = getActiveSupabase();
   if (supabase) {
-    const cleanUpdates = { ...updates, updated_at: new Date().toISOString() };
-    delete (cleanUpdates as any).id;
-    delete (cleanUpdates as any).customer_number;
+    // 1. Fetch current customer so we preserve or update delivery_notes safely
+    const current = await getCustomerById(id);
+    let targetNotes = updates.delivery_notes !== undefined ? updates.delivery_notes : current?.delivery_notes || "";
+
+    if ((updates as any).password && String((updates as any).password).trim()) {
+      const cleanNotes = (targetNotes || "").replace(/<!--PWD:.*?-->/g, "").trim();
+      const p = String((updates as any).password).trim();
+      targetNotes = cleanNotes ? `${cleanNotes} <!--PWD:${p}-->` : `<!--PWD:${p}-->`;
+    }
+
+    const cleanUpdates: any = {
+      ...updates,
+      delivery_notes: targetNotes || null,
+      updated_at: new Date().toISOString(),
+    };
+    delete cleanUpdates.id;
+    delete cleanUpdates.customer_number;
+    delete cleanUpdates.password; // Strip non-existent column so PostgREST never errors
 
     const { data, error } = await supabase
       .from("customers")
@@ -493,7 +532,7 @@ export async function updateCustomer(
       console.error(`Supabase error in updateCustomer(${id}):`, error);
       throw new Error(`Failed to update customer: ${error.message}`);
     }
-    return data as Customer | null;
+    return formatCustomerRecord(data);
   }
 
   const store = loadLocalStore();
