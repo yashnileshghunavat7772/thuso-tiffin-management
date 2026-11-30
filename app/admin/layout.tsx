@@ -88,6 +88,47 @@ export default function AdminLayout({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  useEffect(() => {
+    const verifyAuth = async () => {
+      // 1. Check local storage session
+      let localSession: any = null;
+      if (typeof window !== "undefined") {
+        const raw = localStorage.getItem("thuso_session");
+        if (raw) {
+          try {
+            localSession = JSON.parse(raw);
+          } catch {}
+        }
+      }
+
+      if (localSession && localSession.role === "admin") {
+        setCheckingAuth(false);
+        return;
+      }
+
+      // 2. Verify with server session cookie
+      try {
+        const res = await fetch("/api/auth/me");
+        const data = await res.json();
+        if (data?.session && data.session.role === "admin") {
+          if (typeof window !== "undefined") {
+            localStorage.setItem("thuso_session", JSON.stringify(data.session));
+          }
+          setCheckingAuth(false);
+        } else if (data?.session?.role === "customer" && data?.session?.customerId) {
+          router.replace(`/customer/dashboard?customer=${data.session.customerId}`);
+        } else {
+          router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+        }
+      } catch {
+        router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+      }
+    };
+
+    verifyAuth();
+  }, [pathname, router]);
 
   const handleLogout = async () => {
     try {
@@ -100,6 +141,15 @@ export default function AdminLayout({
       router.push("/login");
     }
   };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-[#181c24] flex flex-col items-center justify-center text-white space-y-3">
+        <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs text-stone-400 font-medium">Verifying administrator authorization...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] flex flex-col md:flex-row">

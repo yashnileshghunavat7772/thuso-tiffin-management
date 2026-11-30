@@ -5,10 +5,11 @@ export const dynamic = "force-dynamic";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Receipt, Eye, CreditCard, CheckCircle2, Download } from "lucide-react";
+import { Receipt, Eye, CreditCard, CheckCircle2, Download, X } from "lucide-react";
 import { Invoice } from "@/types";
 import { formatCurrency, formatDate, getInvoiceStatusDetails, cn } from "@/lib/utils";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
+import InvoiceTemplate from "@/components/InvoiceTemplate";
 
 export default function CustomerBillsPage() {
   const searchParams = useSearchParams();
@@ -16,6 +17,7 @@ export default function CustomerBillsPage() {
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
+  const [viewInvoice, setViewInvoice] = useState<Invoice | null>(null);
 
   useEffect(() => {
     const custParam = searchParams.get("customer");
@@ -117,13 +119,14 @@ export default function CustomerBillsPage() {
                             <Download className="w-3 h-3 text-stone-500" />
                             <span>PDF</span>
                           </button>
-                          <Link
-                            href={`/admin/invoices/${inv.id}`}
-                            className="font-semibold text-thuso-600 hover:underline inline-flex items-center gap-1 text-xs"
+                          <button
+                            type="button"
+                            onClick={() => setViewInvoice(inv)}
+                            className="font-semibold text-thuso-600 hover:text-thuso-700 hover:underline inline-flex items-center gap-1 text-xs"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>View</span>
-                          </Link>
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -134,6 +137,48 @@ export default function CustomerBillsPage() {
           </table>
         </div>
       </div>
+
+      {/* Customer-Safe Invoice Modal */}
+      {viewInvoice && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-stone-200 flex flex-col">
+            {/* Modal Header */}
+            <div className="sticky top-0 z-10 bg-white border-b border-stone-100 px-5 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-stone-900">
+                  Invoice {viewInvoice.invoice_number}
+                </h3>
+                <p className="text-xs text-stone-500">
+                  Billing Period: {viewInvoice.billing_month}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadInvoicePdf(viewInvoice)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs font-bold transition-all shadow-2xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewInvoice(null)}
+                  className="p-1.5 rounded-xl border border-stone-200 text-stone-500 hover:bg-stone-100 hover:text-stone-800 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4 sm:p-6 flex-1">
+              <InvoiceTemplate invoice={viewInvoice} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

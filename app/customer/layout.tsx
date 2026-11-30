@@ -155,9 +155,9 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                   <span className="hidden sm:inline">Logout</span>
                 </button>
               </div>
-            ) : (
+            ) : session?.role === "admin" ? (
               <div className="flex items-center gap-2">
-                {/* Switcher for Admin & Previews */}
+                {/* Switcher only for Business Admin in preview mode */}
                 <div className="relative">
                   <button
                     onClick={() => setDropdownOpen(!dropdownOpen)}
@@ -169,11 +169,9 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                     <div className="hidden sm:block text-xs leading-tight">
                       <div className="font-semibold text-stone-900 flex items-center gap-1">
                         <span>{activeCustomer.name}</span>
-                        {session?.role === "admin" && (
-                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-200 text-stone-900 font-bold">
-                            ADMIN PREVIEW
-                          </span>
-                        )}
+                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-200 text-stone-900 font-bold">
+                          ADMIN PREVIEW
+                        </span>
                       </div>
                       <div className="text-[10px] text-stone-500 font-mono">
                         {activeCustomer.customer_number}
@@ -209,30 +207,38 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                           href="/admin/dashboard"
                           className="block text-center py-1.5 text-xs text-amber-700 hover:text-amber-800 font-medium"
                         >
-                          Go back to Admin Dashboard →
+                          Return to Admin Dashboard →
                         </Link>
                       </div>
                     </div>
                   )}
                 </div>
 
-                {session?.role === "admin" ? (
-                  <button
-                    onClick={handleLogout}
-                    title="Log Out of Admin"
-                    className="p-1.5 rounded-xl border border-stone-200 text-stone-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <Link
-                    href="/login"
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-sm"
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    <span>Sign In</span>
-                  </Link>
-                )}
+                <Link
+                  href="/admin/dashboard"
+                  className="px-3 py-1.5 rounded-xl bg-[#181c24] text-white hover:bg-black text-xs font-bold transition-all shadow-xs flex items-center gap-1"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">Admin</span>
+                </Link>
+
+                <button
+                  onClick={handleLogout}
+                  title="Log Out of Admin"
+                  className="p-1.5 rounded-xl border border-stone-200 text-stone-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/login"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs font-bold transition-all shadow-sm"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Customer Sign In</span>
+                </Link>
               </div>
             )}
           </div>
