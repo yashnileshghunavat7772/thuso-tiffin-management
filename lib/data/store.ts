@@ -512,14 +512,28 @@ export async function updateCustomer(
       targetNotes = cleanNotes ? `${cleanNotes} <!--PWD:${p}-->` : `<!--PWD:${p}-->`;
     }
 
-    const cleanUpdates: any = {
-      ...updates,
+    // Whitelist only valid PostgreSQL columns present in the Supabase schema
+    const allowedColumns = [
+      "name",
+      "phone",
+      "email",
+      "address",
+      "company",
+      "status",
+      "join_date",
+      "user_id",
+    ];
+
+    const cleanUpdates: Record<string, any> = {
       delivery_notes: targetNotes || null,
       updated_at: new Date().toISOString(),
     };
-    delete cleanUpdates.id;
-    delete cleanUpdates.customer_number;
-    delete cleanUpdates.password; // Strip non-existent column so PostgREST never errors
+
+    for (const col of allowedColumns) {
+      if ((updates as any)[col] !== undefined) {
+        cleanUpdates[col] = (updates as any)[col];
+      }
+    }
 
     const { data, error } = await supabase
       .from("customers")

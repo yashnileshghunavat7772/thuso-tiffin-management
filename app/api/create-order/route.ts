@@ -8,10 +8,10 @@ export async function POST(request: NextRequest) {
     const keyId =
       process.env.RAZORPAY_KEY_ID ||
       process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
-      "rzp_test_U6Rm3luks8EDWk";
+      "rzp_live_U6S4z2uZYbTzDP";
     const keySecret =
       process.env.RAZORPAY_KEY_SECRET ||
-      "u3l9dIk73DCw7uQp49k0qwKG";
+      "H2HqCagdRp8ozPHXlK1eGJHJ";
 
     if (!keyId || !keySecret) {
       return NextResponse.json(
