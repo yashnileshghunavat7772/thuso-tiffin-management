@@ -5,8 +5,8 @@ import { formatCurrency } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-export default function SubscriptionsPage() {
-  const customers = getCustomers();
+export default async function SubscriptionsPage() {
+  const customers = await getCustomers();
 
   return (
     <div className="space-y-6">

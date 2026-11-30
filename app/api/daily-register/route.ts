@@ -7,16 +7,19 @@ import {
 import { MealType, DeliveryStatus } from "@/types";
 import { getTodayDateIST } from "@/lib/utils";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const date = searchParams.get("date") || getTodayDateIST();
     const meal = (searchParams.get("meal") as MealType) || "lunch";
 
-    const data = getDailyRegister(date, meal);
+    const data = await getDailyRegister(date, meal);
     return NextResponse.json(data);
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("GET /api/daily-register error:", error);
+    return NextResponse.json({ error: error.message || "Failed to fetch daily register" }, { status: 500 });
   }
 }
 
@@ -27,7 +30,7 @@ export async function POST(request: NextRequest) {
 
     if (action === "bulk") {
       const { dateStr, mealType, customerIds, status, updatedBy } = body;
-      const count = bulkUpdateDeliveries({
+      const count = await bulkUpdateDeliveries({
         dateStr,
         mealType,
         customerIds,
@@ -39,7 +42,7 @@ export async function POST(request: NextRequest) {
 
     // Single update
     const { customerId, dateStr, mealType, status, quantity, price, notes, updatedBy } = body;
-    const record = updateDeliveryRecord({
+    const record = await updateDeliveryRecord({
       customerId,
       dateStr,
       mealType,
@@ -52,6 +55,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, record });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("POST /api/daily-register error:", error);
+    return NextResponse.json({ error: error.message || "Failed to update delivery" }, { status: 500 });
   }
 }

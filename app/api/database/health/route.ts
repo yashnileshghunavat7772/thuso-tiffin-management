@@ -5,9 +5,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const health = getDatabaseHealth();
+    const health = await getDatabaseHealth();
     return NextResponse.json(health);
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("GET /api/database/health error:", error);
+    return NextResponse.json({ error: error.message || "Failed to check database health" }, { status: 500 });
   }
 }

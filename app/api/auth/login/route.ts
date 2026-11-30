@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateLogin } from "@/lib/data/store";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: NextRequest) {
   try {
     const { phone, password } = await request.json();
@@ -12,7 +14,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = validateLogin(String(phone).trim(), String(password).trim());
+    const result = await validateLogin(String(phone).trim(), String(password).trim());
 
     if (!result.success || !result.session) {
       return NextResponse.json(
@@ -27,9 +29,8 @@ export async function POST(request: NextRequest) {
       session: sessionData,
     });
 
-    // Set HTTP session cookie for server/client checks
     response.cookies.set("thuso_session", JSON.stringify(sessionData), {
-      httpOnly: false, // accessible to client for navigation
+      httpOnly: false,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error: any) {
+    console.error("POST /api/auth/login error:", error);
     return NextResponse.json({ error: error.message || "Login failed" }, { status: 500 });
   }
 }

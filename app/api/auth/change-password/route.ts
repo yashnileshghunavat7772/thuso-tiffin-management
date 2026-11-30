@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { changeCustomerPassword } from "@/lib/data/store";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: NextRequest) {
   try {
     const { customerId, oldPassword, newPassword } = await request.json();
@@ -12,7 +14,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = changeCustomerPassword(customerId, oldPassword, newPassword);
+    const result = await changeCustomerPassword(customerId, oldPassword, newPassword);
 
     if (!result.success) {
       return NextResponse.json({ error: result.error || "Failed to update password" }, { status: 400 });
@@ -20,6 +22,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, message: "Password updated successfully" });
   } catch (err: any) {
+    console.error("POST /api/auth/change-password error:", err);
     return NextResponse.json({ error: err.message || "Failed to change password" }, { status: 500 });
   }
 }

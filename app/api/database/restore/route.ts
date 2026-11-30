@@ -3,30 +3,24 @@ import { restoreStoreData } from "@/lib/data/store";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+export async function POST(request: NextRequest) {
   try {
-    const body = await req.json();
-
-    if (!body || typeof body !== "object" || !Array.isArray(body.customers)) {
+    const body = await request.json();
+    if (!body || !Array.isArray(body.customers)) {
       return NextResponse.json(
-        { error: "Invalid backup file. Must be a valid Thuso database JSON export." },
+        { error: "Invalid backup format. Expected JSON with 'customers' array." },
         { status: 400 }
       );
     }
 
-    const restored = restoreStoreData(body);
-
+    const restored = await restoreStoreData(body);
     return NextResponse.json({
       success: true,
-      message: `Database restored successfully with ${restored.customers.length} customers and ${restored.invoices.length} invoices.`,
-      counts: {
-        customers: restored.customers.length,
-        subscriptions: restored.subscriptions.length,
-        deliveries: restored.deliveryRecords.length,
-        invoices: restored.invoices.length,
-      },
+      message: "Database restored successfully",
+      customerCount: restored.customers?.length || 0,
     });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("POST /api/database/restore error:", error);
+    return NextResponse.json({ error: error.message || "Failed to restore database" }, { status: 500 });
   }
 }
