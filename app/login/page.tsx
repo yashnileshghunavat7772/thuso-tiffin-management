@@ -21,8 +21,11 @@ function LoginPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get("redirect") || "";
+  const typeParam = searchParams.get("type");
 
-  const [loginType, setLoginType] = useState<"admin" | "customer">("admin");
+  const [loginType, setLoginType] = useState<"admin" | "customer">(
+    typeParam === "admin" || redirectUrl.startsWith("/admin") ? "admin" : "customer"
+  );
   const [phone, setPhone] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);

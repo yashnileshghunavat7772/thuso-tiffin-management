@@ -43,7 +43,21 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
   } | null>(null);
 
   useEffect(() => {
-    // Check if user is logged in
+    // 1. Instant hydration from localStorage
+    if (typeof window !== "undefined") {
+      try {
+        const stored = localStorage.getItem("thuso_session");
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          setSession(parsed);
+          if (parsed.customerId) {
+            setActiveCustomerId(parsed.customerId);
+          }
+        }
+      } catch {}
+    }
+
+    // 2. Check if user is logged in via server session
     fetch("/api/auth/me")
       .then((res) => res.json())
       .then((data) => {
@@ -56,7 +70,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {});
 
-    // Fetch live customers from database
+    // 3. Fetch live customers from database
     fetch("/api/customers")
       .then((res) => res.json())
       .then((data) => {
@@ -65,8 +79,20 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
           const custParam = searchParams.get("customer");
           if (custParam && data.some((c: any) => c.id === custParam)) {
             setActiveCustomerId(custParam);
-          } else if (data.length > 0 && !custParam) {
-            setActiveCustomerId(data[0].id);
+          } else if (!custParam) {
+            let sessionCustId: string | null = null;
+            try {
+              const stored = localStorage.getItem("thuso_session");
+              if (stored) {
+                const parsed = JSON.parse(stored);
+                sessionCustId = parsed.customerId || null;
+              }
+            } catch {}
+            if (sessionCustId && data.some((c: any) => c.id === sessionCustId)) {
+              setActiveCustomerId(sessionCustId);
+            } else if (data.length > 0) {
+              setActiveCustomerId(data[0].id);
+            }
           }
         }
       })

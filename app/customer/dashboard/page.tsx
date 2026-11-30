@@ -63,18 +63,28 @@ export default function CustomerDashboardPage() {
     const custParam = searchParams.get("customer");
     if (custParam) {
       setCustomerId(custParam);
-    } else {
-      fetch("/api/customers")
-        .then((r) => r.json())
-        .then((data) => {
-          if (Array.isArray(data) && data.length > 0) {
-            setCustomerId(data[0].id);
-          } else {
-            setLoading(false);
-          }
-        })
-        .catch(() => setLoading(false));
+      return;
     }
+    try {
+      const stored = localStorage.getItem("thuso_session");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.customerId) {
+          setCustomerId(parsed.customerId);
+          return;
+        }
+      }
+    } catch {}
+    fetch("/api/customers")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setCustomerId(data[0].id);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => setLoading(false));
   }, [searchParams]);
 
   const fetchCustomerData = async () => {
@@ -84,16 +94,21 @@ export default function CustomerDashboardPage() {
     }
     setLoading(true);
     try {
+      const currentYear = new Date().getFullYear();
+      const currentMonth = new Date().getMonth() + 1;
       // 1. Customer & Calendar
-      const custRes = await fetch(`/api/customers/${customerId}?calendar=true&year=2026&month=11`);
+      const custRes = await fetch(`/api/customers/${customerId}?calendar=true&year=${currentYear}&month=${currentMonth}`);
       if (custRes.ok) {
         const data = await custRes.json();
         setCustomer(data.customer);
         setSubscription(data.subscription);
         setCalendarSummary(data.calendar?.summary);
 
-        // Find today's record (day 29)
-        const today = data.calendar?.days?.find((d: any) => d.date === "2026-11-29");
+        // Find today's record
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const today =
+          data.calendar?.days?.find((d: any) => d.date === todayStr) ||
+          data.calendar?.days?.[data.calendar.days.length - 1];
         setTodayData(today);
       } else {
         setCustomer(null);

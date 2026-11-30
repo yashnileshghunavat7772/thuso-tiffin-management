@@ -19,18 +19,28 @@ export default function CustomerHistoryPage() {
     const custParam = searchParams.get("customer");
     if (custParam) {
       setCustomerId(custParam);
-    } else {
-      fetch("/api/customers")
-        .then((r) => r.json())
-        .then((data) => {
-          if (Array.isArray(data) && data.length > 0) {
-            setCustomerId(data[0].id);
-          } else {
-            setLoading(false);
-          }
-        })
-        .catch(() => setLoading(false));
+      return;
     }
+    try {
+      const stored = localStorage.getItem("thuso_session");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.customerId) {
+          setCustomerId(parsed.customerId);
+          return;
+        }
+      }
+    } catch {}
+    fetch("/api/customers")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setCustomerId(data[0].id);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => setLoading(false));
   }, [searchParams]);
 
   useEffect(() => {
@@ -38,7 +48,9 @@ export default function CustomerHistoryPage() {
       setLoading(false);
       return;
     }
-    fetch(`/api/customers/${customerId}?calendar=true&year=2026&month=11`)
+    const currentYear = new Date().getFullYear();
+    const currentMonth = new Date().getMonth() + 1;
+    fetch(`/api/customers/${customerId}?calendar=true&year=${currentYear}&month=${currentMonth}`)
       .then((res) => res.json())
       .then((data) => setCalendarData(data.calendar))
       .catch(console.error)

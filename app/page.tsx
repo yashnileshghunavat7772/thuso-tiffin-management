@@ -201,7 +201,7 @@ export default function HomePage() {
                   </Link>
                 ) : (
                   <Link
-                    href="/login"
+                    href="/login?type=admin"
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#181c24] hover:bg-black text-white font-bold text-xs sm:text-sm transition-all shadow-sm"
                   >
                     <Lock className="w-4 h-4 text-amber-400" />

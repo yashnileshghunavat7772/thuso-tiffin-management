@@ -41,18 +41,28 @@ export default function CustomerProfileViewPage() {
     const custParam = searchParams.get("customer");
     if (custParam) {
       setCustomerId(custParam);
-    } else {
-      fetch("/api/customers")
-        .then((r) => r.json())
-        .then((data) => {
-          if (Array.isArray(data) && data.length > 0) {
-            setCustomerId(data[0].id);
-          } else {
-            setLoading(false);
-          }
-        })
-        .catch(() => setLoading(false));
+      return;
     }
+    try {
+      const stored = localStorage.getItem("thuso_session");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.customerId) {
+          setCustomerId(parsed.customerId);
+          return;
+        }
+      }
+    } catch {}
+    fetch("/api/customers")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setCustomerId(data[0].id);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => setLoading(false));
   }, [searchParams]);
 
   const fetchProfile = () => {

@@ -1012,6 +1012,9 @@ export async function getCustomerCalendar(
 
   const monthStr = month < 10 ? `0${month}` : `${month}`;
   const prefix = `${year}-${monthStr}`;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const lastDayStr = daysInMonth < 10 ? `0${daysInMonth}` : `${daysInMonth}`;
+  const endDate = `${prefix}-${lastDayStr}`;
 
   let records: DeliveryRecord[] = [];
   const supabase = getActiveSupabase();
@@ -1022,7 +1025,7 @@ export async function getCustomerCalendar(
       .select("*")
       .eq("customer_id", customerId)
       .gte("delivery_date", `${prefix}-01`)
-      .lte("delivery_date", `${prefix}-31`);
+      .lte("delivery_date", endDate);
 
     if (error) {
       console.error("Supabase error in getCustomerCalendar:", error);
@@ -1036,7 +1039,6 @@ export async function getCustomerCalendar(
     );
   }
 
-  const daysInMonth = new Date(year, month, 0).getDate();
   const days = [];
 
   for (let d = 1; d <= daysInMonth; d++) {
