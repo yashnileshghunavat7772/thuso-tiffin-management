@@ -2012,11 +2012,11 @@ export async function getDatabaseHealth() {
   if (supabase && isSupabaseConfigured) {
     try {
       const [cRes, sRes, dRes, iRes, pRes] = await Promise.all([
-        supabase.from("customers").select("id", { count: "exact" }).limit(1),
-        supabase.from("subscriptions").select("id", { count: "exact" }).limit(1),
-        supabase.from("delivery_records").select("id", { count: "exact" }).limit(1),
-        supabase.from("invoices").select("id", { count: "exact" }).limit(1),
-        supabase.from("payments").select("id", { count: "exact" }).limit(1),
+        supabase.from("customers").select("*", { count: "exact", head: true }),
+        supabase.from("subscriptions").select("*", { count: "exact", head: true }),
+        supabase.from("delivery_records").select("*", { count: "exact", head: true }),
+        supabase.from("invoices").select("*", { count: "exact", head: true }),
+        supabase.from("payments").select("*", { count: "exact", head: true }),
       ]);
 
       return {
