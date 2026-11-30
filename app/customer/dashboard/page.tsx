@@ -34,6 +34,7 @@ import {
   getInvoiceStatusDetails,
   cn,
 } from "@/lib/utils";
+import { IS_PAY_NOW_ENABLED } from "@/lib/config";
 
 export default function CustomerDashboardPage() {
   const searchParams = useSearchParams();
@@ -506,7 +507,7 @@ export default function CustomerDashboardPage() {
           </div>
 
           <div className="mt-6 pt-3 border-t border-stone-100">
-            {activeInvoice && activeInvoice.balance_due > 0 ? (
+            {IS_PAY_NOW_ENABLED && activeInvoice && activeInvoice.balance_due > 0 ? (
               <button
                 onClick={() => setPayModalOpen(true)}
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-thuso-600/20 transition-all hover:shadow-lg"

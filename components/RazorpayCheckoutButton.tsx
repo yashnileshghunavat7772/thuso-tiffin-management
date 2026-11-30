@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CreditCard, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
+import { IS_PAY_NOW_ENABLED } from "@/lib/config";
 
 interface RazorpayCheckoutButtonProps {
   amount: number; // in INR
@@ -33,6 +34,11 @@ export default function RazorpayCheckoutButton({
   onSuccess,
   onError,
 }: RazorpayCheckoutButtonProps) {
+  // If online payments are currently disabled, hide the checkout button
+  if (!IS_PAY_NOW_ENABLED) {
+    return null;
+  }
+
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [paidSuccess, setPaidSuccess] = useState(false);

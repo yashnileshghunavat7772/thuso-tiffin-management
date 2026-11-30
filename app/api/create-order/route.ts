@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRazorpayClient } from "@/lib/razorpay";
+import { IS_PAY_NOW_ENABLED } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
+    if (!IS_PAY_NOW_ENABLED) {
+      return NextResponse.json(
+        { error: "Online payments are currently paused. Please pay directly via cash or UPI to Thuso Kitchen." },
+        { status: 403 }
+      );
+    }
     const keyId =
       process.env.RAZORPAY_KEY_ID ||
       process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
