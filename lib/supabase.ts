@@ -6,20 +6,22 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
  * - NEXT_PUBLIC_SUPABASE_ANON_KEY
  * - SUPABASE_SERVICE_ROLE_KEY
  */
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-
 export const isSupabaseConfigured = Boolean(
-  supabaseUrl && (supabaseServiceRoleKey || supabaseAnonKey)
+  process.env.NEXT_PUBLIC_SUPABASE_URL &&
+  (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
 );
 
 export const supabaseConfig = {
-  url: supabaseUrl,
-  anonKey: supabaseAnonKey,
+  get url() {
+    return process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  },
+  get anonKey() {
+    return process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+  },
+  get serviceRoleKey() {
+    return process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  },
 };
-
-let cachedServerClient: SupabaseClient | null = null;
 
 /**
  * Server-side Supabase client factory.
@@ -27,19 +29,21 @@ let cachedServerClient: SupabaseClient | null = null;
  * Security (RLS) policies do not silently block admin reads and writes.
  */
 export function getSupabaseServerClient(): SupabaseClient | null {
-  if (!isSupabaseConfigured) return null;
-  if (cachedServerClient) return cachedServerClient;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const key = serviceKey || anonKey;
 
-  const key = supabaseServiceRoleKey || supabaseAnonKey;
+  if (!url || !key) {
+    return null;
+  }
 
-  cachedServerClient = createClient(supabaseUrl, key, {
+  return createClient(url, key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
     },
   });
-
-  return cachedServerClient;
 }
 
 export const supabase = getSupabaseServerClient();

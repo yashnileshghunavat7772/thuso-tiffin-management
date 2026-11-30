@@ -1983,6 +1983,13 @@ export async function getDatabaseHealth() {
       return {
         isCloudSyncActive: true,
         databaseType: "Supabase PostgreSQL (Cloud)",
+        errors: {
+          customers: cRes.error?.message || null,
+          subscriptions: sRes.error?.message || null,
+          deliveries: dRes.error?.message || null,
+          invoices: iRes.error?.message || null,
+          payments: pRes.error?.message || null,
+        },
         counts: {
           customers: cRes.count ?? 0,
           subscriptions: sRes.count ?? 0,
@@ -1992,6 +1999,8 @@ export async function getDatabaseHealth() {
         },
         supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ? "Configured" : "Missing",
         hasServiceRole: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+        serviceRoleKeyPrefix: process.env.SUPABASE_SERVICE_ROLE_KEY ? process.env.SUPABASE_SERVICE_ROLE_KEY.slice(0, 10) + "..." : "none",
+        anonKeyPrefix: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY.slice(0, 10) + "..." : "none",
         lastChecked: new Date().toISOString(),
       };
     } catch (err: any) {
