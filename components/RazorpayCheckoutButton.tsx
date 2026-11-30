@@ -100,7 +100,7 @@ export default function RazorpayCheckoutButton({
 
       const { order_id, key_id } = orderData;
       const razorpayKey =
-        key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "rzp_test_U6RQF91X61MRDI";
+        key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "rzp_test_U6Rm3luks8EDWk";
 
       // 3. Open Razorpay Checkout modal
       const options = {
