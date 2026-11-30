@@ -58,7 +58,10 @@ export async function POST(request: NextRequest) {
     // If Razorpay returns an auth error (status 401)
     if (error.statusCode === 401 || error.status === 401) {
       return NextResponse.json(
-        { error: error.error?.description || error.message || "Razorpay authentication failed" },
+        {
+          error:
+            "Razorpay rejected credentials: Authentication failed. Please check that your active Key ID and Key Secret from the Razorpay Dashboard (Test Mode) are current.",
+        },
         { status: 401 }
       );
     }
