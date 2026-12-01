@@ -116,12 +116,14 @@ export default function CustomerDashboardPage() {
     }).format(d);
   }, [todayStr]);
 
-  const fetchCustomerData = async () => {
+  const fetchCustomerData = async (silent = false) => {
     if (!customerId) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const [yStr, mStr] = todayStr.split("-");
       const currentYear = parseInt(yStr, 10);
@@ -131,7 +133,9 @@ export default function CustomerDashboardPage() {
         fetch(`/api/customers/${customerId}?calendar=true&year=${currentYear}&month=${currentMonth}`, {
           cache: "no-store",
         }),
-        fetch(`/api/invoices?customerId=${customerId}`, { cache: "no-store" }),
+        silent
+          ? Promise.resolve(null)
+          : fetch(`/api/invoices?customerId=${customerId}`, { cache: "no-store" }),
       ]);
 
       if (custRes.ok) {
@@ -144,18 +148,20 @@ export default function CustomerDashboardPage() {
           data.calendar?.days?.find((d: any) => d.date === todayStr) ||
           data.calendar?.days?.[data.calendar.days.length - 1];
         setTodayData(today);
-      } else {
+      } else if (!silent) {
         setCustomer(null);
       }
 
-      if (invRes.ok) {
+      if (invRes && invRes.ok) {
         const invData = await invRes.json();
         setInvoices(Array.isArray(invData) ? invData : []);
       }
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
@@ -168,11 +174,27 @@ export default function CustomerDashboardPage() {
   const activeInvoice = invoices.find((inv) => inv.balance_due > 0) || invoices[0];
   const totalOutstanding = invoices.reduce((sum, inv) => sum + (Number(inv.balance_due) || 0), 0);
 
-  // Customer self-voting for today's meal
+  // Customer self-voting for today's meal (Instant Optimistic UI + Background Sync)
   const handleVoteMeal = async (mealType: "lunch" | "dinner", vote: "yes" | "no") => {
     if (!customer) return;
-    setVotingMeal(mealType);
+    const prevTodayData = todayData;
     const newStatus = vote === "yes" ? "ordered" : "no_meal";
+    const mealPrice =
+      mealType === "lunch"
+        ? subscription?.lunch_rate || 60
+        : subscription?.dinner_rate || 60;
+
+    // 1. Instant optimistic UI update (0ms wait)
+    setTodayData((prev: any) => ({
+      ...(prev || { date: todayStr }),
+      [mealType]: {
+        ...(prev?.[mealType] || {}),
+        status: newStatus,
+        quantity: vote === "yes" ? 1 : 0,
+        price: mealPrice,
+      },
+    }));
+    setVotingMeal(mealType);
 
     try {
       const res = await fetch("/api/daily-register", {
@@ -195,10 +217,16 @@ export default function CustomerDashboardPage() {
             ? `${mealType === "lunch" ? "Lunch" : "Dinner"} confirmed! Kitchen notified.`
             : `${mealType === "lunch" ? "Lunch" : "Dinner"} marked NO. ₹0 will be charged.`
         );
-        await fetchCustomerData();
+        // Silent background refresh of monthly summary without hiding UI
+        fetchCustomerData(true);
+      } else {
+        setTodayData(prevTodayData);
+        showToast("Could not save your vote. Please try again.");
       }
     } catch (err) {
       console.error(err);
+      setTodayData(prevTodayData);
+      showToast("Network error saving your vote.");
     } finally {
       setVotingMeal(null);
     }

@@ -58,54 +58,49 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
   } | null>(null);
 
   useEffect(() => {
+    const custParam = searchParams.get("customer");
+    let localSession: any = null;
+
     if (typeof window !== "undefined") {
       try {
         const stored = localStorage.getItem("thuso_session");
         if (stored) {
-          const parsed = JSON.parse(stored);
-          setSession(parsed);
-          if (parsed.customerId) {
-            setActiveCustomerId(parsed.customerId);
-          }
+          localSession = JSON.parse(stored);
+          setSession(localSession);
         }
       } catch {}
     }
 
+    const immediateCustId = custParam || localSession?.customerId || "";
+    if (immediateCustId) {
+      setActiveCustomerId(immediateCustId);
+    }
+
+    // Check server session once and fetch customer list ONLY for Admin Preview or unauthenticated fallback
     fetch("/api/auth/me")
       .then((res) => res.json())
       .then((data) => {
+        const activeSession = data?.session || localSession;
         if (data?.session) {
           setSession(data.session);
-          if (data.session.role === "customer" && data.session.customerId) {
+          if (data.session.role === "customer" && data.session.customerId && !custParam) {
             setActiveCustomerId(data.session.customerId);
           }
         }
-      })
-      .catch(() => {});
 
-    fetch("/api/customers")
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setCustomerList(data);
-          const custParam = searchParams.get("customer");
-          if (custParam && data.some((c: any) => c.id === custParam)) {
-            setActiveCustomerId(custParam);
-          } else if (!custParam) {
-            let sessionCustId: string | null = null;
-            try {
-              const stored = localStorage.getItem("thuso_session");
-              if (stored) {
-                const parsed = JSON.parse(stored);
-                sessionCustId = parsed.customerId || null;
+        const targetId = custParam || activeSession?.customerId;
+        if (activeSession?.role === "admin" || !targetId) {
+          fetch("/api/customers")
+            .then((r) => r.json())
+            .then((list) => {
+              if (Array.isArray(list)) {
+                setCustomerList(list);
+                if (!targetId && list.length > 0) {
+                  setActiveCustomerId(list[0].id);
+                }
               }
-            } catch {}
-            if (sessionCustId && data.some((c: any) => c.id === sessionCustId)) {
-              setActiveCustomerId(sessionCustId);
-            } else if (data.length > 0) {
-              setActiveCustomerId(data[0].id);
-            }
-          }
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {});

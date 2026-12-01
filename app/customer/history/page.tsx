@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 import { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { History, Filter, Search } from "lucide-react";
-import { formatDate, formatCurrency, getDeliveryStatusDetails, cn } from "@/lib/utils";
+import { formatDate, formatCurrency, getDeliveryStatusDetails, getTodayDateIST, cn } from "@/lib/utils";
 
 export default function CustomerHistoryPage() {
   const searchParams = useSearchParams();
@@ -43,28 +43,38 @@ export default function CustomerHistoryPage() {
       .catch(() => setLoading(false));
   }, [searchParams]);
 
+  const todayStr = getTodayDateIST();
+
   useEffect(() => {
     if (!customerId) {
       setLoading(false);
       return;
     }
-    const currentYear = new Date().getFullYear();
-    const currentMonth = new Date().getMonth() + 1;
-    fetch(`/api/customers/${customerId}?calendar=true&year=${currentYear}&month=${currentMonth}`)
+    const [yStr, mStr] = todayStr.split("-");
+    const currentYear = parseInt(yStr, 10);
+    const currentMonth = parseInt(mStr, 10);
+    fetch(`/api/customers/${customerId}?calendar=true&year=${currentYear}&month=${currentMonth}`, {
+      cache: "no-store",
+    })
       .then((res) => res.json())
       .then((data) => setCalendarData(data.calendar))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [customerId]);
+  }, [customerId, todayStr]);
 
   const days = calendarData?.days || [];
+  const monthLabel = new Intl.DateTimeFormat("en-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(`${todayStr}T00:00:00+05:30`));
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-stone-900">Delivery History</h1>
         <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
-          Verified delivery log of all meals provided for November 2026.
+          Verified delivery log of all meals provided for {monthLabel}.
         </p>
       </div>
 
@@ -87,7 +97,10 @@ export default function CustomerHistoryPage() {
                   </td>
                 </tr>
               ) : (
-                days.slice(0, 29).reverse().map((day: any) => {
+                days
+                  .filter((day: any) => day.date <= todayStr)
+                  .reverse()
+                  .map((day: any) => {
                   const lunch = day.lunch ? getDeliveryStatusDetails(day.lunch.status) : null;
                   const dinner = day.dinner ? getDeliveryStatusDetails(day.dinner.status) : null;
 

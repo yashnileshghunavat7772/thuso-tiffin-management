@@ -23,10 +23,14 @@ export const supabaseConfig = {
   },
 };
 
+let cachedClient: SupabaseClient | null = null;
+let cachedClientKey = "";
+
 /**
  * Server-side Supabase client factory.
  * Prioritizes SUPABASE_SERVICE_ROLE_KEY on the server so that Row Level
  * Security (RLS) policies do not silently block admin reads and writes.
+ * Reuses a singleton instance per runtime to avoid repeated client initialization.
  */
 export function getSupabaseServerClient(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -38,12 +42,20 @@ export function getSupabaseServerClient(): SupabaseClient | null {
     return null;
   }
 
-  return createClient(url, key, {
+  const cacheKey = `${url}::${key}`;
+  if (cachedClient && cachedClientKey === cacheKey) {
+    return cachedClient;
+  }
+
+  cachedClient = createClient(url, key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
     },
   });
+  cachedClientKey = cacheKey;
+
+  return cachedClient;
 }
 
 export const supabase = getSupabaseServerClient();

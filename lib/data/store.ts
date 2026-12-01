@@ -82,7 +82,7 @@ function readLocalFileSafe(filePath: string): StoreData | null {
         }
       }
     }
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -138,7 +138,7 @@ function saveLocalStore(data: StoreData) {
   writeLocalFileSafe(BACKUP_FILE_PATH, data);
   try {
     writeLocalFileSafe(SAFE_FILE_PATH, data);
-  } catch {}
+  } catch { }
 }
 
 /**
@@ -723,36 +723,36 @@ export async function getDailyRegister(
   const supabase = getActiveSupabase();
 
   if (supabase) {
-    // 1. Fetch active customers
-    const { data: activeCustomers, error: cErr } = await supabase
-      .from("customers")
-      .select("*")
-      .eq("status", "active")
-      .order("name", { ascending: true });
+    // Run customers, subscriptions, and delivery_records queries in parallel
+    const [
+      { data: activeCustomers, error: cErr },
+      { data: subs, error: sErr },
+      { data: records, error: dErr },
+    ] = await Promise.all([
+      supabase
+        .from("customers")
+        .select("*")
+        .eq("status", "active")
+        .order("name", { ascending: true }),
+      supabase
+        .from("subscriptions")
+        .select("*")
+        .eq("status", "active"),
+      supabase
+        .from("delivery_records")
+        .select("*")
+        .eq("delivery_date", dateStr)
+        .eq("meal_type", mealType),
+    ]);
 
     if (cErr) {
       console.error("Supabase error in getDailyRegister (customers):", cErr);
       throw new Error(`Failed to load active customers: ${cErr.message}`);
     }
-
-    // 2. Fetch subscriptions
-    const { data: subs, error: sErr } = await supabase
-      .from("subscriptions")
-      .select("*")
-      .eq("status", "active");
-
     if (sErr) {
       console.error("Supabase error in getDailyRegister (subscriptions):", sErr);
       throw new Error(`Failed to load subscriptions: ${sErr.message}`);
     }
-
-    // 3. Fetch delivery records for this date and meal
-    const { data: records, error: dErr } = await supabase
-      .from("delivery_records")
-      .select("*")
-      .eq("delivery_date", dateStr)
-      .eq("meal_type", mealType);
-
     if (dErr) {
       console.error("Supabase error in getDailyRegister (deliveries):", dErr);
       throw new Error(`Failed to load delivery records: ${dErr.message}`);
@@ -901,20 +901,25 @@ export async function updateDeliveryRecord(params: {
 }): Promise<DeliveryRecord> {
   const supabase = getActiveSupabase();
   if (supabase) {
-    const sub = await getSubscriptionByCustomerId(params.customerId);
+    const dbStatus = toDbDeliveryStatus(params.status);
+
+    // Fetch subscription and (only if marking delivered) existing status in parallel
+    const [sub, existingRes] = await Promise.all([
+      getSubscriptionByCustomerId(params.customerId),
+      dbStatus === "delivered"
+        ? supabase
+            .from("delivery_records")
+            .select("status")
+            .eq("customer_id", params.customerId)
+            .eq("delivery_date", params.dateStr)
+            .eq("meal_type", params.mealType)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+
+    const existingRow = existingRes?.data;
     const defaultPrice =
       params.mealType === "lunch" ? sub?.lunch_rate || 60 : sub?.dinner_rate || 60;
-
-    // Check existing record so we don't send duplicate delivery notifications
-    const { data: existingRow } = await supabase
-      .from("delivery_records")
-      .select("status")
-      .eq("customer_id", params.customerId)
-      .eq("delivery_date", params.dateStr)
-      .eq("meal_type", params.mealType)
-      .maybeSingle();
-
-    const dbStatus = toDbDeliveryStatus(params.status);
 
     // CHECK (quantity > 0)
     const finalQuantity = Math.max(1, params.quantity ?? 1);
@@ -922,8 +927,8 @@ export async function updateDeliveryRecord(params: {
       params.price !== undefined
         ? params.price
         : dbStatus === "extra"
-        ? sub?.extra_meal_rate || 70
-        : defaultPrice;
+          ? sub?.extra_meal_rate || 70
+          : defaultPrice;
 
     const upsertPayload: any = {
       customer_id: params.customerId,
@@ -975,10 +980,10 @@ export async function updateDeliveryRecord(params: {
   const finalPrice = isNoMeal
     ? 0
     : params.price !== undefined
-    ? params.price
-    : params.status === "extra"
-    ? sub?.extra_meal_rate || 70
-    : defaultPrice;
+      ? params.price
+      : params.status === "extra"
+        ? sub?.extra_meal_rate || 70
+        : defaultPrice;
 
   const existingIndex = store.deliveryRecords.findIndex(
     (r) =>
@@ -1086,8 +1091,8 @@ export async function saveDailyMarks(params: {
         m.price !== undefined
           ? m.price
           : dbStatus === "extra"
-          ? sub?.extra_meal_rate || 70
-          : defaultPrice;
+            ? sub?.extra_meal_rate || 70
+            : defaultPrice;
 
       return {
         customer_id: m.customerId,
@@ -1195,8 +1200,8 @@ export async function getDeliveryLogs(params: {
       mealFilter === "lunch"
         ? ["lunch"]
         : mealFilter === "dinner"
-        ? ["dinner"]
-        : ["lunch", "dinner"];
+          ? ["dinner"]
+          : ["lunch", "dinner"];
 
     const results = await Promise.all(
       mealsToFetch.map((m) => getDailyRegister(targetDate, m))
@@ -1318,11 +1323,9 @@ export async function getDeliveryLogs(params: {
 export async function getCustomerCalendar(
   customerId: string,
   year: number,
-  month: number // 1-12
+  month: number, // 1-12
+  prefetched?: { customer?: Customer | null; subscription?: Subscription | null }
 ) {
-  const customer = await getCustomerById(customerId);
-  const sub = await getSubscriptionByCustomerId(customerId);
-
   const monthStr = month < 10 ? `0${month}` : `${month}`;
   const prefix = `${year}-${monthStr}`;
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -1332,19 +1335,29 @@ export async function getCustomerCalendar(
   let records: DeliveryRecord[] = [];
   const supabase = getActiveSupabase();
 
-  if (supabase) {
-    const { data, error } = await supabase
-      .from("delivery_records")
-      .select("*")
-      .eq("customer_id", customerId)
-      .gte("delivery_date", `${prefix}-01`)
-      .lte("delivery_date", endDate);
+  const [customer, sub, recordsRes] = await Promise.all([
+    prefetched && "customer" in prefetched
+      ? Promise.resolve(prefetched.customer || null)
+      : getCustomerById(customerId),
+    prefetched && "subscription" in prefetched
+      ? Promise.resolve(prefetched.subscription || null)
+      : getSubscriptionByCustomerId(customerId),
+    supabase
+      ? supabase
+          .from("delivery_records")
+          .select("*")
+          .eq("customer_id", customerId)
+          .gte("delivery_date", `${prefix}-01`)
+          .lte("delivery_date", endDate)
+      : Promise.resolve(null),
+  ]);
 
-    if (error) {
-      console.error("Supabase error in getCustomerCalendar:", error);
-      throw new Error(`Failed to load calendar records: ${error.message}`);
+  if (supabase && recordsRes) {
+    if (recordsRes.error) {
+      console.error("Supabase error in getCustomerCalendar:", recordsRes.error);
+      throw new Error(`Failed to load calendar records: ${recordsRes.error.message}`);
     }
-    records = ((data || []) as DeliveryRecord[]).map((r) => ({
+    records = ((recordsRes.data || []) as DeliveryRecord[]).map((r) => ({
       ...r,
       status: fromDbDeliveryStatus(r.status),
     }));
@@ -2127,7 +2140,7 @@ async function logAudit(params: {
   if (supabase) {
     try {
       await supabase.from("audit_logs").insert(logRow);
-    } catch {}
+    } catch { }
     return;
   }
 
@@ -2144,10 +2157,24 @@ export async function getAdminDashboardStats() {
 
   const supabase = getActiveSupabase();
   if (supabase) {
-    // 1. Customers
-    const { data: allCusts, error: cErr } = await supabase
-      .from("customers")
-      .select("id, status, join_date");
+    const [
+      { data: allCusts, error: cErr },
+      { data: todayDeliveries, error: dErr },
+      { data: monthInvoices },
+      { data: recentPayments },
+    ] = await Promise.all([
+      supabase.from("customers").select("id, status, join_date"),
+      supabase.from("delivery_records").select("*").eq("delivery_date", todayStr),
+      supabase
+        .from("invoices")
+        .select("total_amount, paid_amount, balance_due")
+        .eq("billing_month", currentMonth),
+      supabase
+        .from("payments")
+        .select("*, customer:customers(*)")
+        .order("payment_date", { ascending: false })
+        .limit(5),
+    ]);
 
     if (cErr) {
       console.error("Supabase error in getAdminDashboardStats (customers):", cErr);
@@ -2160,12 +2187,6 @@ export async function getAdminDashboardStats() {
     const newCustomersThisMonth = customers.filter(
       (c: any) => c.join_date && c.join_date.startsWith(currentMonth)
     ).length;
-
-    // 2. Today's Deliveries
-    const { data: todayDeliveries, error: dErr } = await supabase
-      .from("delivery_records")
-      .select("*")
-      .eq("delivery_date", todayStr);
 
     if (dErr) {
       console.error("Supabase error in getAdminDashboardStats (deliveries):", dErr);
@@ -2196,23 +2217,10 @@ export async function getAdminDashboardStats() {
 
     const totalMealsDeliveredToday = lunchDelivered + dinnerDelivered;
 
-    // 3. Invoices for current month
-    const { data: monthInvoices } = await supabase
-      .from("invoices")
-      .select("total_amount, paid_amount, balance_due")
-      .eq("billing_month", currentMonth);
-
     const invoices = monthInvoices || [];
     const monthlyRevenue = invoices.reduce((sum: number, inv: any) => sum + Number(inv.total_amount || 0), 0);
     const collectedPayments = invoices.reduce((sum: number, inv: any) => sum + Number(inv.paid_amount || 0), 0);
     const pendingDues = invoices.reduce((sum: number, inv: any) => sum + Number(inv.balance_due || 0), 0);
-
-    // 4. Recent payments
-    const { data: recentPayments } = await supabase
-      .from("payments")
-      .select("*, customer:customers(*)")
-      .order("payment_date", { ascending: false })
-      .limit(5);
 
     return {
       totalCustomers,
