@@ -4,6 +4,7 @@ import {
   updateCustomer,
   deleteCustomer,
   getSubscriptionByCustomerId,
+  upsertCustomerSubscription,
   getCustomerCalendar,
 } from "@/lib/data/store";
 import { getTodayDateIST } from "@/lib/utils";
@@ -56,6 +57,25 @@ export async function PATCH(
 ) {
   try {
     const body = await request.json();
+
+    // Support updating subscription rates/plan via { subscription: {...} }
+    if (body.subscription && typeof body.subscription === "object") {
+      const updatedSub = await upsertCustomerSubscription(params.id, body.subscription);
+      const { subscription: _ignored, ...customerFields } = body;
+
+      let updatedCustomer = await getCustomerById(params.id);
+      if (Object.keys(customerFields).length > 0) {
+        updatedCustomer = await updateCustomer(params.id, customerFields);
+      }
+      if (!updatedCustomer) {
+        return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+      }
+      return NextResponse.json({
+        customer: updatedCustomer,
+        subscription: updatedSub,
+      });
+    }
+
     const updated = await updateCustomer(params.id, body);
     if (!updated) {
       return NextResponse.json({ error: "Customer not found" }, { status: 404 });

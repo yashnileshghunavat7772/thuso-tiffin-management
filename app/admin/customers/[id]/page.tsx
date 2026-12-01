@@ -52,6 +52,35 @@ export default function CustomerProfilePage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  // Edit Subscription Plan & Rates state
+  const [editingPlan, setEditingPlan] = useState(false);
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [planForm, setPlanForm] = useState({
+    plan_name: "Standard Meal Plan",
+    meals: "both" as "lunch" | "dinner" | "both",
+    schedule: "daily" as "daily" | "weekdays" | "custom",
+    billing_type: "per_tiffin" as "fixed_monthly" | "per_tiffin" | "hybrid",
+    monthly_rate: 0,
+    lunch_rate: 60,
+    dinner_rate: 60,
+    extra_meal_rate: 70,
+    status: "active" as "active" | "paused" | "inactive" | "completed",
+  });
+
+  const syncPlanForm = (sub: Subscription | null) => {
+    setPlanForm({
+      plan_name: sub?.plan_name || "Standard Meal Plan",
+      meals: sub?.meals || "both",
+      schedule: sub?.schedule || "daily",
+      billing_type: sub?.billing_type || "per_tiffin",
+      monthly_rate: Number(sub?.monthly_rate ?? 0),
+      lunch_rate: Number(sub?.lunch_rate ?? 60),
+      dinner_rate: Number(sub?.dinner_rate ?? 60),
+      extra_meal_rate: Number(sub?.extra_meal_rate ?? 70),
+      status: sub?.status || "active",
+    });
+  };
+
   const fetchProfile = async () => {
     setLoading(true);
     try {
@@ -60,11 +89,42 @@ export default function CustomerProfilePage() {
         const data = await res.json();
         setCustomer(data.customer);
         setSubscription(data.subscription);
+        syncPlanForm(data.subscription);
       }
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSavePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPlan(true);
+    try {
+      const res = await fetch(`/api/customers/${customerId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscription: planForm }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.subscription) {
+          setSubscription(data.subscription);
+          syncPlanForm(data.subscription);
+        }
+        setEditingPlan(false);
+        setToast("Subscription plan & rates updated successfully!");
+        setTimeout(() => setToast(null), 3000);
+      } else {
+        const err = await res.json();
+        alert(err.error || "Failed to update subscription rates");
+      }
+    } catch (err: any) {
+      alert(err.message || "Error updating subscription rates");
+    } finally {
+      setSavingPlan(false);
     }
   };
 
@@ -312,16 +372,167 @@ export default function CustomerProfilePage() {
 
         {/* Subscription Plan Card */}
         <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-stone-700">
-              Active Meal Subscription
-            </h2>
-            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-              {subscription?.status.toUpperCase() || "ACTIVE"}
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-stone-700">
+                Active Meal Subscription
+              </h2>
+              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                {subscription?.status.toUpperCase() || "ACTIVE"}
+              </span>
+            </div>
+
+            {!editingPlan && (
+              <button
+                type="button"
+                onClick={() => {
+                  syncPlanForm(subscription);
+                  setEditingPlan(true);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-thuso-700 hover:text-thuso-800 bg-thuso-50 hover:bg-thuso-100 px-2.5 py-1 rounded-lg border border-thuso-200 transition-colors"
+              >
+                <Edit className="w-3 h-3" />
+                <span>Edit Plan &amp; Rates</span>
+              </button>
+            )}
           </div>
 
-          {subscription ? (
+          {editingPlan ? (
+            <form onSubmit={handleSavePlan} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Plan Name</label>
+                  <input
+                    type="text"
+                    value={planForm.plan_name}
+                    onChange={(e) => setPlanForm({ ...planForm, plan_name: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 font-medium focus:outline-none focus:border-thuso-600"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Status</label>
+                  <select
+                    value={planForm.status}
+                    onChange={(e: any) => setPlanForm({ ...planForm, status: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white font-medium focus:outline-none focus:border-thuso-600"
+                  >
+                    <option value="active">Active</option>
+                    <option value="paused">Paused</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Meals Covered</label>
+                  <select
+                    value={planForm.meals}
+                    onChange={(e: any) => setPlanForm({ ...planForm, meals: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white font-medium focus:outline-none focus:border-thuso-600"
+                  >
+                    <option value="both">Both (Lunch &amp; Dinner)</option>
+                    <option value="lunch">Lunch Only</option>
+                    <option value="dinner">Dinner Only</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Schedule</label>
+                  <select
+                    value={planForm.schedule}
+                    onChange={(e: any) => setPlanForm({ ...planForm, schedule: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white font-medium focus:outline-none focus:border-thuso-600"
+                  >
+                    <option value="daily">Daily (7 days)</option>
+                    <option value="weekdays">Weekdays (Mon-Fri)</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Billing Type</label>
+                  <select
+                    value={planForm.billing_type}
+                    onChange={(e: any) => setPlanForm({ ...planForm, billing_type: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white font-medium focus:outline-none focus:border-thuso-600"
+                  >
+                    <option value="per_tiffin">Per Tiffin</option>
+                    <option value="fixed_monthly">Fixed Monthly</option>
+                    <option value="hybrid">Hybrid</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Lunch (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={planForm.lunch_rate}
+                    onChange={(e) => setPlanForm({ ...planForm, lunch_rate: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Dinner (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={planForm.dinner_rate}
+                    onChange={(e) => setPlanForm({ ...planForm, dinner_rate: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Extra Meal (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={planForm.extra_meal_rate}
+                    onChange={(e) => setPlanForm({ ...planForm, extra_meal_rate: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
+                  />
+                </div>
+              </div>
+
+              {planForm.billing_type === "fixed_monthly" && (
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Monthly Fixed Rate (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={planForm.monthly_rate}
+                    onChange={(e) => setPlanForm({ ...planForm, monthly_rate: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPlan(false)}
+                  className="px-3 py-1.5 rounded-xl border border-stone-200 text-stone-600 font-semibold hover:bg-stone-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPlan}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white font-bold shadow-xs disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingPlan ? "Saving..." : "Save Rates"}</span>
+                </button>
+              </div>
+            </form>
+          ) : subscription ? (
             <div className="space-y-3 text-xs text-stone-700">
               <div className="flex items-center justify-between py-1.5 border-b border-stone-100">
                 <span className="text-stone-400 font-medium">Plan Name</span>

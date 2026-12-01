@@ -612,6 +612,27 @@ export async function deleteCustomer(id: string): Promise<boolean> {
 // ----------------------------------------------------------------------
 // SUBSCRIPTIONS
 // ----------------------------------------------------------------------
+export async function getSubscriptions(): Promise<Subscription[]> {
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("subscriptions")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Supabase error in getSubscriptions:", error);
+      throw new Error(`Failed to fetch subscriptions: ${error.message}`);
+    }
+    return (data || []) as Subscription[];
+  }
+
+  const store = loadLocalStore();
+  return [...store.subscriptions].sort((a, b) =>
+    (b.created_at || "").localeCompare(a.created_at || "")
+  );
+}
+
 export async function getSubscriptionByCustomerId(
   customerId: string
 ): Promise<Subscription | null> {
@@ -644,12 +665,34 @@ export async function updateSubscription(
   id: string,
   updates: Partial<Subscription>
 ): Promise<Subscription | null> {
+  const allowedFields = [
+    "plan_name",
+    "meals",
+    "schedule",
+    "billing_type",
+    "monthly_rate",
+    "lunch_rate",
+    "dinner_rate",
+    "extra_meal_rate",
+    "status",
+    "notes",
+    "end_date",
+  ];
+  const numericFields = new Set(["monthly_rate", "lunch_rate", "dinner_rate", "extra_meal_rate"]);
+
+  const cleanUpdates: Record<string, any> = {
+    updated_at: new Date().toISOString(),
+  };
+  for (const field of allowedFields) {
+    if ((updates as any)[field] !== undefined) {
+      cleanUpdates[field] = numericFields.has(field)
+        ? Math.max(0, Number((updates as any)[field]) || 0)
+        : (updates as any)[field];
+    }
+  }
+
   const supabase = getActiveSupabase();
   if (supabase) {
-    const cleanUpdates = { ...updates, updated_at: new Date().toISOString() };
-    delete (cleanUpdates as any).id;
-    delete (cleanUpdates as any).customer_id;
-
     const { data, error } = await supabase
       .from("subscriptions")
       .update(cleanUpdates)
@@ -670,11 +713,59 @@ export async function updateSubscription(
 
   store.subscriptions[index] = {
     ...store.subscriptions[index],
-    ...updates,
-    updated_at: new Date().toISOString(),
+    ...cleanUpdates,
   };
   saveLocalStore(store);
   return store.subscriptions[index];
+}
+
+export async function upsertCustomerSubscription(
+  customerId: string,
+  updates: Partial<Subscription>
+): Promise<Subscription | null> {
+  const existing = await getSubscriptionByCustomerId(customerId);
+  if (existing) {
+    return updateSubscription(existing.id, updates);
+  }
+
+  const now = new Date().toISOString();
+  const settings = await getBusinessSettings();
+  const newSub: Subscription = {
+    id: crypto.randomUUID(),
+    customer_id: customerId,
+    plan_name: updates.plan_name || "Standard Meal Plan",
+    meals: updates.meals || "both",
+    schedule: updates.schedule || "daily",
+    billing_type: updates.billing_type || "per_tiffin",
+    monthly_rate: Math.max(0, Number(updates.monthly_rate ?? 0) || 0),
+    lunch_rate: Math.max(0, Number(updates.lunch_rate ?? settings.default_lunch_rate) || 0),
+    dinner_rate: Math.max(0, Number(updates.dinner_rate ?? settings.default_dinner_rate) || 0),
+    extra_meal_rate: Math.max(0, Number(updates.extra_meal_rate ?? settings.default_extra_rate) || 0),
+    start_date: getTodayDateIST(),
+    status: updates.status || "active",
+    notes: updates.notes || "Created from customer management",
+    created_at: now,
+    updated_at: now,
+  };
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("subscriptions")
+      .insert(newSub)
+      .select()
+      .single();
+    if (error) {
+      console.error(`Supabase error in upsertCustomerSubscription(${customerId}):`, error);
+      throw new Error(`Failed to save subscription: ${error.message}`);
+    }
+    return data as Subscription;
+  }
+
+  const store = loadLocalStore();
+  store.subscriptions.push(newSub);
+  saveLocalStore(store);
+  return newSub;
 }
 
 // ----------------------------------------------------------------------
