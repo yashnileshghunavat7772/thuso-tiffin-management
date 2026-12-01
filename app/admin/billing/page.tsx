@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
   Calculator,
@@ -13,32 +12,53 @@ import {
   Sparkles,
   MessageSquare,
   Download,
-  Share2,
+  Zap,
+  CalendarRange,
+  Search,
+  Utensils,
 } from "lucide-react";
-import { Customer, Invoice } from "@/types";
-import { formatCurrency } from "@/lib/utils";
-import {
-  shareInvoiceWhatsAppText,
-  shareInvoiceWhatsAppPdf,
-  downloadInvoicePdf,
-} from "@/lib/pdfGenerator";
+import { Customer, Invoice, Subscription } from "@/types";
+import { formatCurrency, cn } from "@/lib/utils";
+import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 
+type BillingMode = "quick" | "auto";
+
 export default function BillingEnginePage() {
-  const router = useRouter();
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const currentMonthIso = useMemo(() => new Date().toISOString().slice(0, 7), []);
+
+  const [billingMode, setBillingMode] = useState<BillingMode>("quick");
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customerSearch, setCustomerSearch] = useState<string>("");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
-  const [billingMonth, setBillingMonth] = useState<string>("2026-11");
+  const [customerSub, setCustomerSub] = useState<Subscription | null>(null);
+  const [loadingSub, setLoadingSub] = useState<boolean>(false);
+
+  // Common Billing Fields
+  const [billingMonth, setBillingMonth] = useState<string>(currentMonthIso);
   const [discount, setDiscount] = useState<number>(0);
   const [orderType, setOrderType] = useState<string>("Daily Tiffin");
   const [deliveryCharges, setDeliveryCharges] = useState<number>(0);
   const [gstPercent, setGstPercent] = useState<number>(0);
   const [advancePaid, setAdvancePaid] = useState<number>(0);
   const [notes, setNotes] = useState<string>("");
+
+  // Quick Bill (Direct Tiffin Count & From-To Date) Fields
+  const [fromDate, setFromDate] = useState<string>(`${currentMonthIso}-01`);
+  const [toDate, setToDate] = useState<string>(todayIso);
+  const [quickTiffinLabel, setQuickTiffinLabel] = useState<string>("Lunch Tiffins");
+  const [quickLunchCount, setQuickLunchCount] = useState<number>(0);
+  const [quickLunchRate, setQuickLunchRate] = useState<number>(60);
+  const [quickDinnerCount, setQuickDinnerCount] = useState<number>(0);
+  const [quickDinnerRate, setQuickDinnerRate] = useState<number>(60);
+  const [quickExtraCount, setQuickExtraCount] = useState<number>(0);
+  const [quickExtraRate, setQuickExtraRate] = useState<number>(70);
+
+  // Status & Sharing States
   const [loading, setLoading] = useState<boolean>(false);
   const [successInvoiceId, setSuccessInvoiceId] = useState<string | null>(null);
   const [generatedInvoice, setGeneratedInvoice] = useState<Invoice | null>(null);
-  const [sharingPdf, setSharingPdf] = useState<boolean>(false);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -53,11 +73,59 @@ export default function BillingEnginePage() {
     fetch("/api/customers")
       .then((res) => res.json())
       .then((data) => {
-        setCustomers(data);
-        if (data.length > 0) setSelectedCustomerId(data[0].id);
+        const list = Array.isArray(data) ? data : [];
+        setCustomers(list);
+        if (list.length > 0) setSelectedCustomerId(list[0].id);
       })
       .catch(console.error);
   }, []);
+
+  // Load selected customer's subscription rates automatically
+  useEffect(() => {
+    if (!selectedCustomerId) {
+      setCustomerSub(null);
+      return;
+    }
+    setLoadingSub(true);
+    fetch(`/api/customers/${selectedCustomerId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const sub: Subscription | null = data?.subscription || null;
+        setCustomerSub(sub);
+        if (sub) {
+          setQuickLunchRate(sub.lunch_rate || 60);
+          setQuickDinnerRate(sub.dinner_rate || 60);
+          setQuickExtraRate(sub.extra_meal_rate || 70);
+        } else {
+          setQuickLunchRate(60);
+          setQuickDinnerRate(60);
+          setQuickExtraRate(70);
+        }
+      })
+      .catch(console.error)
+      .finally(() => setLoadingSub(false));
+  }, [selectedCustomerId]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.customer_number.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q)
+    );
+  }, [customers, customerSearch]);
+
+  // Keep selectedCustomerId synced if search narrows down list
+  useEffect(() => {
+    if (
+      filteredCustomers.length > 0 &&
+      !filteredCustomers.some((c) => c.id === selectedCustomerId)
+    ) {
+      setSelectedCustomerId(filteredCustomers[0].id);
+    }
+  }, [filteredCustomers, selectedCustomerId]);
 
   // Optional extra items for catering / party orders
   const [extraItems, setExtraItems] = useState<
@@ -85,6 +153,70 @@ export default function BillingEnginePage() {
     setExtraItems(updated);
   };
 
+  const handleFromDateChange = (val: string) => {
+    setFromDate(val);
+    if (val && val.length >= 7) {
+      setBillingMonth(val.slice(0, 7));
+    }
+  };
+
+  // Calculate date span in days for Quick Bill preview
+  const periodDaysCount = useMemo(() => {
+    if (!fromDate || !toDate) return 0;
+    const start = new Date(fromDate);
+    const end = new Date(toDate);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return 0;
+    return Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+  }, [fromDate, toDate]);
+
+  // Live Quick Bill Preview Calculations
+  const quickPreview = useMemo(() => {
+    const lunchTotal = (Number(quickLunchCount) || 0) * (Number(quickLunchRate) || 0);
+    const dinnerTotal = (Number(quickDinnerCount) || 0) * (Number(quickDinnerRate) || 0);
+    const extraTotal = (Number(quickExtraCount) || 0) * (Number(quickExtraRate) || 0);
+    const customTotal = extraItems.reduce(
+      (sum, it) =>
+        it.description.trim() && it.quantity > 0 && it.unit_price > 0
+          ? sum + it.quantity * it.unit_price
+          : sum,
+      0
+    );
+    const subtotal = lunchTotal + dinnerTotal + extraTotal + customTotal;
+    const afterDiscount = Math.max(0, subtotal - (Number(discount) || 0) + (Number(deliveryCharges) || 0));
+    const gstAmt = (Number(gstPercent) || 0) > 0 ? (afterDiscount * Number(gstPercent)) / 100 : 0;
+    const grandTotal = Math.round((afterDiscount + gstAmt) * 100) / 100;
+    const paid = Math.min(Number(advancePaid) || 0, grandTotal);
+    const balanceDue = Math.max(0, Math.round((grandTotal - paid) * 100) / 100);
+    const totalTiffins =
+      (Number(quickLunchCount) || 0) +
+      (Number(quickDinnerCount) || 0) +
+      (Number(quickExtraCount) || 0);
+
+    return {
+      lunchTotal,
+      dinnerTotal,
+      extraTotal,
+      customTotal,
+      subtotal,
+      gstAmt,
+      grandTotal,
+      balanceDue,
+      totalTiffins,
+    };
+  }, [
+    quickLunchCount,
+    quickLunchRate,
+    quickDinnerCount,
+    quickDinnerRate,
+    quickExtraCount,
+    quickExtraRate,
+    extraItems,
+    discount,
+    deliveryCharges,
+    gstPercent,
+    advancePaid,
+  ]);
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCustomerId) return;
@@ -98,26 +230,75 @@ export default function BillingEnginePage() {
         (it) => it.description.trim() && it.quantity > 0 && it.unit_price > 0
       );
 
+      if (billingMode === "quick") {
+        if (!fromDate || !toDate) {
+          setError("Please select both From Date and To Date for Quick Tiffin Bill.");
+          setLoading(false);
+          return;
+        }
+        if (fromDate > toDate) {
+          setError("From Date cannot be after To Date.");
+          setLoading(false);
+          return;
+        }
+        if (quickPreview.totalTiffins <= 0 && validCustomItems.length === 0) {
+          setError("Please enter the number of tiffins taken (Lunch, Dinner, or Extra) or add a custom item.");
+          setLoading(false);
+          return;
+        }
+      }
+
+      const payload =
+        billingMode === "quick"
+          ? {
+              customerId: selectedCustomerId,
+              billingMonth: fromDate.slice(0, 7) || billingMonth,
+              mode: "quick",
+              periodStart: fromDate,
+              periodEnd: toDate,
+              quickTiffinLabel: quickTiffinLabel.trim() || "Lunch Tiffins",
+              quickLunchCount: Number(quickLunchCount) || 0,
+              quickLunchRate: Number(quickLunchRate) || 0,
+              quickDinnerCount: Number(quickDinnerCount) || 0,
+              quickDinnerRate: Number(quickDinnerRate) || 0,
+              quickExtraCount: Number(quickExtraCount) || 0,
+              quickExtraRate: Number(quickExtraRate) || 0,
+              orderType,
+              discount: Number(discount) || 0,
+              deliveryCharges: Number(deliveryCharges) || 0,
+              gstPercent: Number(gstPercent) || 0,
+              advancePaid: Number(advancePaid) || 0,
+              customItems: validCustomItems,
+              notes,
+            }
+          : {
+              customerId: selectedCustomerId,
+              billingMonth,
+              mode: "auto",
+              orderType,
+              discount: Number(discount) || 0,
+              deliveryCharges: Number(deliveryCharges) || 0,
+              gstPercent: Number(gstPercent) || 0,
+              advancePaid: Number(advancePaid) || 0,
+              customItems: validCustomItems,
+              notes,
+            };
+
       const res = await fetch("/api/invoices", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerId: selectedCustomerId,
-          billingMonth,
-          orderType,
-          discount: Number(discount) || 0,
-          deliveryCharges: Number(deliveryCharges) || 0,
-          gstPercent: Number(gstPercent) || 0,
-          advancePaid: Number(advancePaid) || 0,
-          customItems: validCustomItems,
-          notes,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
         const inv = await res.json();
         setSuccessInvoiceId(inv.id);
         setGeneratedInvoice(inv);
+        showToast(
+          billingMode === "quick"
+            ? `Quick Bill ${inv.invoice_number} created successfully!`
+            : `Monthly Bill ${inv.invoice_number} generated successfully!`
+        );
       } else {
         const err = await res.json();
         setError(err.error || "Failed to generate invoice");
@@ -134,8 +315,83 @@ export default function BillingEnginePage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-stone-900">Billing Engine</h1>
         <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
-          Generate accurate monthly tiffin bills from verified delivery records. Supports per-tiffin, fixed monthly, and custom discounts.
+          Create a Quick Tiffin Bill directly by entering the number of tiffins taken &amp; date range, or auto-generate monthly bills from delivery records.
         </p>
+      </div>
+
+      {/* Mode Switcher Tabs: Two Distinct Sections */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setBillingMode("quick");
+            setError(null);
+          }}
+          className={cn(
+            "text-left p-4 rounded-2xl border-2 transition-all flex items-start gap-3",
+            billingMode === "quick"
+              ? "border-thuso-600 bg-thuso-50/70 shadow-sm"
+              : "border-stone-200 bg-white hover:border-stone-300"
+          )}
+        >
+          <div
+            className={cn(
+              "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+              billingMode === "quick"
+                ? "bg-thuso-600 text-white"
+                : "bg-stone-100 text-stone-600"
+            )}
+          >
+            <Zap className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-sm text-stone-900">Quick Tiffin Bill</span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 uppercase tracking-wider">
+                Direct Entry
+              </span>
+            </div>
+            <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+              Directly enter number of tiffins taken &amp; From–To dates to generate an instant customer bill.
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setBillingMode("auto");
+            setError(null);
+          }}
+          className={cn(
+            "text-left p-4 rounded-2xl border-2 transition-all flex items-start gap-3",
+            billingMode === "auto"
+              ? "border-thuso-600 bg-thuso-50/70 shadow-sm"
+              : "border-stone-200 bg-white hover:border-stone-300"
+          )}
+        >
+          <div
+            className={cn(
+              "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+              billingMode === "auto"
+                ? "bg-thuso-600 text-white"
+                : "bg-stone-100 text-stone-600"
+            )}
+          >
+            <Calculator className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-sm text-stone-900">Auto Monthly Bill</span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 uppercase tracking-wider">
+                From Register
+              </span>
+            </div>
+            <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+              Automatically calculate monthly invoice totals from daily marked delivery records.
+            </p>
+          </div>
+        </button>
       </div>
 
       {toastMessage && (
@@ -156,7 +412,8 @@ export default function BillingEnginePage() {
                 </h2>
                 <p className="text-xs text-emerald-800">
                   Invoice <span className="font-bold">{generatedInvoice.invoice_number}</span> for{" "}
-                  <span className="font-bold">{generatedInvoice.customer?.name}</span> ({generatedInvoice.billing_month})
+                  <span className="font-bold">{generatedInvoice.customer?.name}</span> (
+                  {generatedInvoice.period_start} to {generatedInvoice.period_end})
                 </p>
               </div>
             </div>
@@ -175,7 +432,6 @@ export default function BillingEnginePage() {
               Share Bill with Customer:
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Option 1: Share Text on WhatsApp */}
               <button
                 type="button"
                 onClick={() => {
@@ -188,7 +444,6 @@ export default function BillingEnginePage() {
                 <span>Share Bill Text on WhatsApp</span>
               </button>
 
-              {/* Option 2: Share PDF on WhatsApp */}
               <button
                 type="button"
                 onClick={() => {
@@ -237,45 +492,300 @@ export default function BillingEnginePage() {
 
       {error && (
         <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center gap-2">
-          <AlertCircle className="w-4 h-4" />
+          <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-6 shadow-2xs">
+      <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs">
         <form onSubmit={handleGenerate} className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Select Customer *
-              </label>
-              <select
-                value={selectedCustomerId}
-                onChange={(e) => setSelectedCustomerId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
-              >
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.customer_number})
-                  </option>
-                ))}
-              </select>
+          {/* Customer Selector + Search */}
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Find Customer
+                </label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder="Filter by name, phone, or THU-ID..."
+                    className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Select Customer * ({filteredCustomers.length})
+                </label>
+                <select
+                  value={selectedCustomerId}
+                  onChange={(e) => setSelectedCustomerId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
+                >
+                  {filteredCustomers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.customer_number}) — {c.phone}
+                    </option>
+                  ))}
+                  {filteredCustomers.length === 0 && (
+                    <option value="">No matching customer</option>
+                  )}
+                </select>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Billing Month *
-              </label>
-              <input
-                type="month"
-                required
-                value={billingMonth}
-                onChange={(e) => setBillingMonth(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
-              />
-            </div>
+            {selectedCustomerId && (
+              <div className="px-3.5 py-2 rounded-xl bg-stone-50 border border-stone-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600">
+                {loadingSub ? (
+                  <span>Loading customer meal rates...</span>
+                ) : customerSub ? (
+                  <>
+                    <span>
+                      Plan: <strong className="text-stone-900">{customerSub.plan_name}</strong> ({customerSub.billing_type === "fixed_monthly" ? "Fixed Monthly" : "Per Tiffin"})
+                    </span>
+                    <span className="font-mono text-stone-800">
+                      Lunch: ₹{customerSub.lunch_rate} • Dinner: ₹{customerSub.dinner_rate} • Extra: ₹{customerSub.extra_meal_rate}
+                    </span>
+                  </>
+                ) : (
+                  <span>Default Rates: Lunch ₹60 • Dinner ₹60 • Extra ₹70</span>
+                )}
+              </div>
+            )}
           </div>
 
+          {/* SECTION A: QUICK TIFFIN BILL (DIRECT ENTRY) */}
+          {billingMode === "quick" && (
+            <div className="space-y-5 pt-2 border-t border-stone-100">
+              {/* From Date & To Date */}
+              <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-stone-900">
+                    <CalendarRange className="w-4 h-4 text-amber-700" />
+                    <span>Tiffin Period (From Date → To Date)</span>
+                  </div>
+                  {periodDaysCount > 0 && (
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                      {periodDaysCount} {periodDaysCount === 1 ? "day" : "days"}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                      From Date *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={fromDate}
+                      onChange={(e) => handleFromDateChange(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                      To Date *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={toDate}
+                      onChange={(e) => setToDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                      Billing Month
+                    </label>
+                    <input
+                      type="month"
+                      required
+                      value={billingMonth}
+                      onChange={(e) => setBillingMonth(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Number of Tiffins Taken */}
+              <div className="p-4 rounded-2xl bg-stone-50/80 border border-stone-200/90 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-stone-900">
+                    <Utensils className="w-4 h-4 text-thuso-600" />
+                    <span>Enter Number of Tiffins Taken</span>
+                  </div>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-thuso-100 text-thuso-800">
+                    Total Tiffins: {quickPreview.totalTiffins}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {/* Lunch / Regular Tiffins */}
+                  <div className="grid grid-cols-12 gap-2.5 items-center bg-white p-3 rounded-xl border border-stone-200/80">
+                    <div className="col-span-12 sm:col-span-5">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1">
+                        Tiffin Label (Lunch / Regular)
+                      </label>
+                      <input
+                        type="text"
+                        value={quickTiffinLabel}
+                        onChange={(e) => setQuickTiffinLabel(e.target.value)}
+                        placeholder="Lunch Tiffins"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-semibold text-stone-800 focus:outline-none focus:border-thuso-600"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1">
+                        No. Taken
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={quickLunchCount}
+                        onChange={(e) => setQuickLunchCount(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-bold text-center focus:outline-none focus:border-thuso-600"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1">
+                        Rate (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={quickLunchRate}
+                        onChange={(e) => setQuickLunchRate(Math.max(0, parseFloat(e.target.value) || 0))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-mono text-right focus:outline-none focus:border-thuso-600"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-3 text-right">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1">
+                        Amount
+                      </div>
+                      <div className="text-xs sm:text-sm font-extrabold font-mono text-stone-900">
+                        {formatCurrency(quickPreview.lunchTotal)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Dinner Tiffins */}
+                  <div className="grid grid-cols-12 gap-2.5 items-center bg-white p-3 rounded-xl border border-stone-200/80">
+                    <div className="col-span-12 sm:col-span-5">
+                      <div className="text-xs font-bold text-stone-800">Dinner Tiffins</div>
+                      <div className="text-[11px] text-stone-400">Evening meal tiffins taken</div>
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1 sm:hidden">
+                        No. Taken
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={quickDinnerCount}
+                        onChange={(e) => setQuickDinnerCount(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-bold text-center focus:outline-none focus:border-thuso-600"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1 sm:hidden">
+                        Rate (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={quickDinnerRate}
+                        onChange={(e) => setQuickDinnerRate(Math.max(0, parseFloat(e.target.value) || 0))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-mono text-right focus:outline-none focus:border-thuso-600"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-3 text-right">
+                      <div className="text-xs sm:text-sm font-extrabold font-mono text-stone-900">
+                        {formatCurrency(quickPreview.dinnerTotal)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Extra Tiffins */}
+                  <div className="grid grid-cols-12 gap-2.5 items-center bg-white p-3 rounded-xl border border-stone-200/80">
+                    <div className="col-span-12 sm:col-span-5">
+                      <div className="text-xs font-bold text-stone-800">Extra / Guest Tiffins</div>
+                      <div className="text-[11px] text-stone-400">Additional or guest tiffins</div>
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1 sm:hidden">
+                        No. Taken
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={quickExtraCount}
+                        onChange={(e) => setQuickExtraCount(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-bold text-center focus:outline-none focus:border-thuso-600"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1 sm:hidden">
+                        Rate (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={quickExtraRate}
+                        onChange={(e) => setQuickExtraRate(Math.max(0, parseFloat(e.target.value) || 0))}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-mono text-right focus:outline-none focus:border-thuso-600"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-3 text-right">
+                      <div className="text-xs sm:text-sm font-extrabold font-mono text-stone-900">
+                        {formatCurrency(quickPreview.extraTotal)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION B: AUTO MONTHLY BILL (FROM DELIVERY RECORDS) */}
+          {billingMode === "auto" && (
+            <div className="pt-2 border-t border-stone-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Billing Month *
+                  </label>
+                  <input
+                    type="month"
+                    required
+                    value={billingMonth}
+                    onChange={(e) => setBillingMonth(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <div className="w-full p-2.5 rounded-xl bg-stone-50 border border-stone-200/80 text-[11px] text-stone-600">
+                    Pulls all deliveries marked <strong>Delivered</strong> or <strong>Extra</strong> for this month.
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Shared Order Type & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">
@@ -299,7 +809,11 @@ export default function BillingEnginePage() {
               </label>
               <input
                 type="text"
-                placeholder="e.g. November tiffin & party order"
+                placeholder={
+                  billingMode === "quick"
+                    ? "e.g. Tiffin bill for Nov 1 - Nov 15"
+                    : "e.g. November tiffin & party order"
+                }
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
@@ -432,21 +946,70 @@ export default function BillingEnginePage() {
             )}
           </div>
 
-          <div className="p-4 rounded-xl bg-stone-50 border border-stone-200/80 text-xs text-stone-600 space-y-1">
-            <div className="font-semibold text-stone-800">Billing Principle:</div>
-            <p>
-              Charges are strictly computed from actual delivery entries (marked <em>Delivered</em> or <em>Extra</em>) during the selected period. Cancelled or unfulfilled days are never billed.
-            </p>
-          </div>
+          {/* Live Summary Preview for Quick Bill, or Billing Principle for Auto Monthly Bill */}
+          {billingMode === "quick" ? (
+            <div className="p-4 rounded-2xl bg-[#181c24] text-white space-y-2 text-xs">
+              <div className="flex items-center justify-between text-[11px] uppercase tracking-wider font-bold text-[#e5a93c] border-b border-stone-700/80 pb-2">
+                <span>Quick Bill Preview</span>
+                <span>{quickPreview.totalTiffins} Tiffins</span>
+              </div>
+              <div className="flex justify-between text-stone-300">
+                <span>Subtotal (Tiffins + Extra Items)</span>
+                <span className="font-mono font-semibold">{formatCurrency(quickPreview.subtotal)}</span>
+              </div>
+              {discount > 0 && (
+                <div className="flex justify-between text-rose-300">
+                  <span>Discount</span>
+                  <span className="font-mono">-{formatCurrency(discount)}</span>
+                </div>
+              )}
+              {deliveryCharges > 0 && (
+                <div className="flex justify-between text-stone-300">
+                  <span>Delivery Charges</span>
+                  <span className="font-mono">+{formatCurrency(deliveryCharges)}</span>
+                </div>
+              )}
+              {quickPreview.gstAmt > 0 && (
+                <div className="flex justify-between text-stone-300">
+                  <span>GST ({gstPercent}%)</span>
+                  <span className="font-mono">+{formatCurrency(quickPreview.gstAmt)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center pt-2 border-t border-stone-700/80 text-sm font-extrabold">
+                <span className="text-white">Grand Total</span>
+                <span className="font-mono text-[#e5a93c] text-base">{formatCurrency(quickPreview.grandTotal)}</span>
+              </div>
+              <div className="flex justify-between text-[11px] text-stone-400">
+                <span>Balance Due (after ₹{advancePaid || 0} advance)</span>
+                <span className="font-mono font-bold text-white">{formatCurrency(quickPreview.balanceDue)}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-stone-50 border border-stone-200/80 text-xs text-stone-600 space-y-1">
+              <div className="font-semibold text-stone-800">Billing Principle:</div>
+              <p>
+                Charges are strictly computed from actual delivery entries (marked <em>Delivered</em> or <em>Extra</em>) during the selected period. Cancelled or unfulfilled days are never billed.
+              </p>
+            </div>
+          )}
 
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !selectedCustomerId}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-thuso-600/30 transition-all disabled:opacity-50"
             >
-              <Calculator className="w-4 h-4" />
-              <span>{loading ? "Calculating & Generating..." : "Generate Monthly Bill"}</span>
+              {billingMode === "quick" ? (
+                <>
+                  <Zap className="w-4 h-4" />
+                  <span>{loading ? "Creating Quick Bill..." : "Generate Quick Bill"}</span>
+                </>
+              ) : (
+                <>
+                  <Calculator className="w-4 h-4" />
+                  <span>{loading ? "Calculating & Generating..." : "Generate Monthly Bill"}</span>
+                </>
+              )}
             </button>
           </div>
         </form>

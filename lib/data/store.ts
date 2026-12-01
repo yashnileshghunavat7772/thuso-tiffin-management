@@ -1181,9 +1181,27 @@ export async function getInvoiceById(id: string): Promise<Invoice | null> {
   };
 }
 
+function formatShortPeriodDate(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const mIdx = parseInt(parts[1], 10) - 1;
+  return `${parts[2]} ${months[mIdx] || parts[1]}`;
+}
+
 export async function generateInvoice(params: {
   customerId: string;
   billingMonth: string; // "YYYY-MM"
+  mode?: "auto" | "quick";
+  periodStart?: string; // "YYYY-MM-DD"
+  periodEnd?: string; // "YYYY-MM-DD"
+  quickLunchCount?: number;
+  quickLunchRate?: number;
+  quickDinnerCount?: number;
+  quickDinnerRate?: number;
+  quickExtraCount?: number;
+  quickExtraRate?: number;
+  quickTiffinLabel?: string;
   orderType?: string;
   discount?: number;
   deliveryCharges?: number;
@@ -1196,143 +1214,210 @@ export async function generateInvoice(params: {
   if (!customer) throw new Error("Customer not found");
 
   const sub = await getSubscriptionByCustomerId(params.customerId);
-  const [yearStr, monthStr] = params.billingMonth.split("-");
+  const billingMonth = (params.billingMonth || (params.periodStart ? params.periodStart.slice(0, 7) : new Date().toISOString().slice(0, 7))).slice(0, 7);
+  const [yearStr, monthStr] = billingMonth.split("-");
   const year = parseInt(yearStr, 10);
   const month = parseInt(monthStr, 10);
   const daysInMonth = new Date(year, month, 0).getDate();
 
-  const periodStart = `${params.billingMonth}-01`;
-  const periodEnd = `${params.billingMonth}-${daysInMonth < 10 ? `0${daysInMonth}` : daysInMonth}`;
+  const periodStart = params.periodStart || `${billingMonth}-01`;
+  const periodEnd = params.periodEnd || `${billingMonth}-${daysInMonth < 10 ? `0${daysInMonth}` : daysInMonth}`;
 
-  // Find billable delivery records
-  let records: DeliveryRecord[] = [];
-  const supabase = getActiveSupabase();
-
-  if (supabase) {
-    const { data, error } = await supabase
-      .from("delivery_records")
-      .select("*")
-      .eq("customer_id", params.customerId)
-      .gte("delivery_date", periodStart)
-      .lte("delivery_date", periodEnd);
-
-    if (error) {
-      console.error("Supabase error in generateInvoice (deliveries):", error);
-      throw new Error(`Failed to fetch deliveries for invoice: ${error.message}`);
-    }
-    records = ((data || []) as DeliveryRecord[]).filter(
-      (r) => r.status === "delivered" || r.status === "ordered" || r.status === "extra"
-    );
-  } else {
-    const store = loadLocalStore();
-    records = store.deliveryRecords.filter(
-      (r) =>
-        r.customer_id === params.customerId &&
-        r.delivery_date >= periodStart &&
-        r.delivery_date <= periodEnd &&
-        (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
-    );
+  if (periodStart > periodEnd) {
+    throw new Error("From Date cannot be later than To Date.");
   }
 
+  const supabase = getActiveSupabase();
   const invoiceId = crypto.randomUUID();
-  const invNumber = `INV-${params.billingMonth.replace("-", "")}-${Math.floor(100 + Math.random() * 900)}`;
+  const invNumber = `INV-${billingMonth.replace("-", "")}-${Math.floor(1000 + Math.random() * 9000)}`;
 
   const items: any[] = [];
   let totalAmount = 0;
 
-  if (sub?.billing_type === "fixed_monthly") {
-    const fixedRate = sub.monthly_rate || 3500;
-    items.push({
-      id: crypto.randomUUID(),
-      invoice_id: invoiceId,
-      description: `Monthly Tiffin Subscription (${sub.plan_name})`,
-      quantity: 1,
-      unit_price: fixedRate,
-      amount: fixedRate,
-      meal_type: "monthly_fee",
-      created_at: new Date().toISOString(),
-    });
-    totalAmount += fixedRate;
+  if (params.mode === "quick") {
+    const lunchCount = Math.max(0, Math.round(Number(params.quickLunchCount) || 0));
+    const lunchRate = Math.max(0, Number(params.quickLunchRate ?? sub?.lunch_rate ?? 60));
+    const dinnerCount = Math.max(0, Math.round(Number(params.quickDinnerCount) || 0));
+    const dinnerRate = Math.max(0, Number(params.quickDinnerRate ?? sub?.dinner_rate ?? 60));
+    const extraCount = Math.max(0, Math.round(Number(params.quickExtraCount) || 0));
+    const extraRate = Math.max(0, Number(params.quickExtraRate ?? sub?.extra_meal_rate ?? 70));
 
-    const extraMeals = records.filter((r) => r.status === "extra");
-    if (extraMeals.length > 0) {
-      const extraRate = sub.extra_meal_rate || 70;
-      const extraTotal = extraMeals.length * extraRate;
+    const rangeLabel =
+      params.periodStart && params.periodEnd
+        ? `${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)}`
+        : billingMonth;
+
+    if (lunchCount > 0) {
+      const amount = Math.round(lunchCount * lunchRate * 100) / 100;
+      const baseLabel = params.quickTiffinLabel?.trim() || "Lunch Tiffins";
       items.push({
         id: crypto.randomUUID(),
         invoice_id: invoiceId,
-        description: `Extra Guest Tiffins (${extraMeals.length} tiffins @ ₹${extraRate})`,
-        quantity: extraMeals.length,
-        unit_price: extraRate,
-        amount: extraTotal,
-        meal_type: "extra",
-        created_at: new Date().toISOString(),
-      });
-      totalAmount += extraTotal;
-    }
-  } else {
-    const lunchRecords = records.filter((r) => r.meal_type === "lunch" && r.status !== "extra");
-    const dinnerRecords = records.filter((r) => r.meal_type === "dinner" && r.status !== "extra");
-    const extraRecords = records.filter((r) => r.status === "extra");
-
-    if (lunchRecords.length > 0) {
-      const rate = sub?.lunch_rate || 60;
-      const total = lunchRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
-      items.push({
-        id: crypto.randomUUID(),
-        invoice_id: invoiceId,
-        description: "Monthly Tiffin – Veg Thali (Lunch)",
-        quantity: lunchRecords.length,
-        unit_price: rate,
-        amount: total,
+        description: `${baseLabel} (${rangeLabel})`,
+        quantity: lunchCount,
+        unit_price: lunchRate,
+        amount,
         meal_type: "lunch",
         created_at: new Date().toISOString(),
       });
-      totalAmount += total;
+      totalAmount += amount;
     }
 
-    if (dinnerRecords.length > 0) {
-      const rate = sub?.dinner_rate || 60;
-      const total = dinnerRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
+    if (dinnerCount > 0) {
+      const amount = Math.round(dinnerCount * dinnerRate * 100) / 100;
       items.push({
         id: crypto.randomUUID(),
         invoice_id: invoiceId,
-        description: "Monthly Tiffin – Dinner (Veg)",
-        quantity: dinnerRecords.length,
-        unit_price: rate,
-        amount: total,
+        description: `Dinner Tiffins (${rangeLabel})`,
+        quantity: dinnerCount,
+        unit_price: dinnerRate,
+        amount,
         meal_type: "dinner",
         created_at: new Date().toISOString(),
       });
-      totalAmount += total;
+      totalAmount += amount;
     }
 
-    if (extraRecords.length > 0) {
-      const rate = sub?.extra_meal_rate || 70;
-      const total = extraRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
+    if (extraCount > 0) {
+      const amount = Math.round(extraCount * extraRate * 100) / 100;
       items.push({
         id: crypto.randomUUID(),
         invoice_id: invoiceId,
-        description: "Extra Roti / Chapati / Add-on Meals",
-        quantity: extraRecords.length,
-        unit_price: rate,
-        amount: total,
+        description: `Extra Tiffins (${rangeLabel})`,
+        quantity: extraCount,
+        unit_price: extraRate,
+        amount,
         meal_type: "extra",
         created_at: new Date().toISOString(),
       });
-      totalAmount += total;
+      totalAmount += amount;
+    }
+  } else {
+    // Auto mode: find billable delivery records
+    let records: DeliveryRecord[] = [];
+
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("delivery_records")
+        .select("*")
+        .eq("customer_id", params.customerId)
+        .gte("delivery_date", periodStart)
+        .lte("delivery_date", periodEnd);
+
+      if (error) {
+        console.error("Supabase error in generateInvoice (deliveries):", error);
+        throw new Error(`Failed to fetch deliveries for invoice: ${error.message}`);
+      }
+      records = ((data || []) as DeliveryRecord[]).filter(
+        (r) => r.status === "delivered" || r.status === "ordered" || r.status === "extra"
+      );
+    } else {
+      const store = loadLocalStore();
+      records = store.deliveryRecords.filter(
+        (r) =>
+          r.customer_id === params.customerId &&
+          r.delivery_date >= periodStart &&
+          r.delivery_date <= periodEnd &&
+          (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
+      );
+    }
+
+    if (sub?.billing_type === "fixed_monthly") {
+      const fixedRate = sub.monthly_rate || 3500;
+      items.push({
+        id: crypto.randomUUID(),
+        invoice_id: invoiceId,
+        description: `Monthly Tiffin Subscription (${sub.plan_name})`,
+        quantity: 1,
+        unit_price: fixedRate,
+        amount: fixedRate,
+        meal_type: "monthly_fee",
+        created_at: new Date().toISOString(),
+      });
+      totalAmount += fixedRate;
+
+      const extraMeals = records.filter((r) => r.status === "extra");
+      if (extraMeals.length > 0) {
+        const extraRate = sub.extra_meal_rate || 70;
+        const extraTotal = extraMeals.length * extraRate;
+        items.push({
+          id: crypto.randomUUID(),
+          invoice_id: invoiceId,
+          description: `Extra Guest Tiffins (${extraMeals.length} tiffins @ ₹${extraRate})`,
+          quantity: extraMeals.length,
+          unit_price: extraRate,
+          amount: extraTotal,
+          meal_type: "extra",
+          created_at: new Date().toISOString(),
+        });
+        totalAmount += extraTotal;
+      }
+    } else {
+      const lunchRecords = records.filter((r) => r.meal_type === "lunch" && r.status !== "extra");
+      const dinnerRecords = records.filter((r) => r.meal_type === "dinner" && r.status !== "extra");
+      const extraRecords = records.filter((r) => r.status === "extra");
+
+      if (lunchRecords.length > 0) {
+        const rate = sub?.lunch_rate || 60;
+        const total = lunchRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
+        items.push({
+          id: crypto.randomUUID(),
+          invoice_id: invoiceId,
+          description: "Monthly Tiffin – Veg Thali (Lunch)",
+          quantity: lunchRecords.length,
+          unit_price: rate,
+          amount: total,
+          meal_type: "lunch",
+          created_at: new Date().toISOString(),
+        });
+        totalAmount += total;
+      }
+
+      if (dinnerRecords.length > 0) {
+        const rate = sub?.dinner_rate || 60;
+        const total = dinnerRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
+        items.push({
+          id: crypto.randomUUID(),
+          invoice_id: invoiceId,
+          description: "Monthly Tiffin – Dinner (Veg)",
+          quantity: dinnerRecords.length,
+          unit_price: rate,
+          amount: total,
+          meal_type: "dinner",
+          created_at: new Date().toISOString(),
+        });
+        totalAmount += total;
+      }
+
+      if (extraRecords.length > 0) {
+        const rate = sub?.extra_meal_rate || 70;
+        const total = extraRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
+        items.push({
+          id: crypto.randomUUID(),
+          invoice_id: invoiceId,
+          description: "Extra Roti / Chapati / Add-on Meals",
+          quantity: extraRecords.length,
+          unit_price: rate,
+          amount: total,
+          meal_type: "extra",
+          created_at: new Date().toISOString(),
+        });
+        totalAmount += total;
+      }
     }
   }
 
   if (params.customItems && params.customItems.length > 0) {
     params.customItems.forEach((ci) => {
-      const amount = (ci.quantity || 1) * (ci.unit_price || 0);
+      const qty = Math.max(1, Math.round(Number(ci.quantity) || 1));
+      const unitPrice = Number(ci.unit_price) || 0;
+      const amount = Math.round(qty * unitPrice * 100) / 100;
       items.push({
         id: crypto.randomUUID(),
         invoice_id: invoiceId,
         description: ci.description,
-        quantity: ci.quantity,
-        unit_price: ci.unit_price,
+        quantity: qty,
+        unit_price: unitPrice,
         amount,
         meal_type: "extra",
         created_at: new Date().toISOString(),
@@ -1341,8 +1426,12 @@ export async function generateInvoice(params: {
     });
   }
 
+  if (params.mode === "quick" && items.length === 0) {
+    throw new Error("Please enter at least 1 tiffin taken (Lunch, Dinner, or Extra) or add a custom item.");
+  }
+
   let finalTotal = totalAmount;
-  const discount = params.discount || 0;
+  const discount = Number(params.discount) || 0;
   if (discount > 0) {
     items.push({
       id: crypto.randomUUID(),
@@ -1357,16 +1446,39 @@ export async function generateInvoice(params: {
     finalTotal -= discount;
   }
 
-  if (params.deliveryCharges && params.deliveryCharges > 0) {
-    finalTotal += params.deliveryCharges;
+  const deliveryCharges = Number(params.deliveryCharges) || 0;
+  if (deliveryCharges > 0) {
+    items.push({
+      id: crypto.randomUUID(),
+      invoice_id: invoiceId,
+      description: "Delivery Charges",
+      quantity: 1,
+      unit_price: deliveryCharges,
+      amount: deliveryCharges,
+      meal_type: "adjustment",
+      created_at: new Date().toISOString(),
+    });
+    finalTotal += deliveryCharges;
   }
 
-  const gstPercent = params.gstPercent || 0;
-  const gstAmount = gstPercent > 0 ? (finalTotal * gstPercent) / 100 : 0;
-  finalTotal += gstAmount;
+  const gstPercent = Number(params.gstPercent) || 0;
+  const gstAmount = gstPercent > 0 ? Math.round(((Math.max(0, finalTotal) * gstPercent) / 100) * 100) / 100 : 0;
+  if (gstAmount > 0) {
+    items.push({
+      id: crypto.randomUUID(),
+      invoice_id: invoiceId,
+      description: `GST (${gstPercent}%)`,
+      quantity: 1,
+      unit_price: gstAmount,
+      amount: gstAmount,
+      meal_type: "adjustment",
+      created_at: new Date().toISOString(),
+    });
+    finalTotal += gstAmount;
+  }
 
-  const totalAmountCalculated = Math.round(finalTotal * 100) / 100;
-  const advancePaid = params.advancePaid || 0;
+  const totalAmountCalculated = Math.max(0, Math.round(finalTotal * 100) / 100);
+  const advancePaid = Number(params.advancePaid) || 0;
   const advancePaidAmount = Math.min(advancePaid, totalAmountCalculated);
   const balanceDue = Math.max(0, Math.round((totalAmountCalculated - advancePaidAmount) * 100) / 100);
 
@@ -1374,11 +1486,16 @@ export async function generateInvoice(params: {
   dueDate.setDate(dueDate.getDate() + 7);
   const dueDateStr = dueDate.toISOString().slice(0, 10);
 
+  const defaultNotes =
+    params.mode === "quick" && params.periodStart && params.periodEnd
+      ? `Quick Bill for ${customer.name} (${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)})`
+      : `Invoice for ${customer.name} - ${billingMonth}`;
+
   const invoiceRow = {
     id: invoiceId,
     customer_id: params.customerId,
     invoice_number: invNumber,
-    billing_month: params.billingMonth,
+    billing_month: billingMonth,
     period_start: periodStart,
     period_end: periodEnd,
     total_amount: totalAmountCalculated,
@@ -1386,9 +1503,18 @@ export async function generateInvoice(params: {
     balance_due: balanceDue,
     status: (balanceDue === 0 ? "paid" : advancePaidAmount > 0 ? "partially_paid" : "issued") as any,
     due_date: dueDateStr,
-    notes: params.notes || `Invoice for ${customer.name} - ${params.billingMonth}`,
+    notes: params.notes || defaultNotes,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
+  };
+
+  const enrichedInvoiceMeta = {
+    order_type: params.orderType || "Daily Tiffin",
+    subtotal: Math.round(totalAmount * 100) / 100,
+    discount_amount: discount,
+    delivery_charges: deliveryCharges,
+    gst_amount: gstAmount,
+    advance_paid: advancePaidAmount,
   };
 
   if (supabase) {
@@ -1403,7 +1529,7 @@ export async function generateInvoice(params: {
         id: crypto.randomUUID(),
         invoice_id: invoiceId,
         description: it.description,
-        quantity: it.quantity,
+        quantity: Math.round(Number(it.quantity) || 1),
         unit_price: it.unit_price,
         amount: it.amount,
         meal_type: it.meal_type || "lunch",
@@ -1418,17 +1544,18 @@ export async function generateInvoice(params: {
     await addNotification({
       customer_id: params.customerId,
       title: `New Invoice Issued (${invNumber})`,
-      message: `Your monthly meal bill for ${params.billingMonth} of ₹${invoiceRow.total_amount} is ready. Due by ${invoiceRow.due_date}.`,
+      message: `Your meal bill (${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)}) of ₹${invoiceRow.total_amount} is ready. Due by ${invoiceRow.due_date}.`,
       type: "invoice",
     });
 
-    return { ...invoiceRow, items, customer } as Invoice;
+    return { ...invoiceRow, ...enrichedInvoiceMeta, items, customer } as Invoice;
   }
 
   // Local fallback
   const store = loadLocalStore();
   const invoice: Invoice = {
     ...invoiceRow,
+    ...enrichedInvoiceMeta,
     items,
   };
   store.invoices.push(invoice);
