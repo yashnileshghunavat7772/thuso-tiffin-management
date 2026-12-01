@@ -1,0 +1,40 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getDeliveryLogs } from "@/lib/data/store";
+import { MealType } from "@/types";
+import { getTodayDateIST } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest) {
+  try {
+    const searchParams = request.nextUrl.searchParams;
+    const mode = (searchParams.get("mode") as "date" | "range") || "date";
+    const date = searchParams.get("date") || getTodayDateIST();
+    const fromDate = searchParams.get("from") || getTodayDateIST();
+    const toDate = searchParams.get("to") || fromDate;
+    const meal = (searchParams.get("meal") as "all" | MealType) || "all";
+
+    const logs = await getDeliveryLogs({
+      mode,
+      date,
+      fromDate,
+      toDate,
+      meal,
+    });
+
+    return NextResponse.json({
+      mode,
+      date,
+      fromDate,
+      toDate,
+      meal,
+      logs,
+    });
+  } catch (error: any) {
+    console.error("GET /api/deliveries error:", error);
+    return NextResponse.json(
+      { error: error.message || "Failed to fetch delivery logs" },
+      { status: 400 }
+    );
+  }
+}

@@ -784,7 +784,7 @@ export async function getDailyRegister(
       }
 
       rows.push({
-        customer,
+        customer: formatCustomerRecord(customer),
         subscription: sub,
         deliveryRecord: record as DeliveryRecord | undefined,
         effectiveStatus,
@@ -1011,6 +1011,147 @@ export async function bulkUpdateDeliveries(params: {
     });
   }
   return params.customerIds.length;
+}
+
+export interface DeliveryLogItem {
+  id: string;
+  delivery_date: string;
+  meal_type: MealType;
+  status: DeliveryStatus;
+  quantity: number;
+  price: number;
+  notes?: string;
+  updated_at?: string;
+  customer: Customer;
+}
+
+/**
+ * Retrieves delivery history logs either for a single specific date (including all active customers
+ * across lunch & dinner) or across a date range (fromDate..toDate) of recorded delivery entries.
+ */
+export async function getDeliveryLogs(params: {
+  mode?: "date" | "range";
+  date?: string;
+  fromDate?: string;
+  toDate?: string;
+  meal?: "all" | MealType;
+}): Promise<DeliveryLogItem[]> {
+  const mode = params.mode || "date";
+  const mealFilter = params.meal || "all";
+
+  if (mode === "date") {
+    const targetDate = params.date || getTodayDateIST();
+    const mealsToFetch: MealType[] =
+      mealFilter === "lunch"
+        ? ["lunch"]
+        : mealFilter === "dinner"
+        ? ["dinner"]
+        : ["lunch", "dinner"];
+
+    const results = await Promise.all(
+      mealsToFetch.map((m) => getDailyRegister(targetDate, m))
+    );
+
+    const combined: DeliveryLogItem[] = [];
+    for (const reg of results) {
+      for (const row of reg.rows) {
+        combined.push({
+          id: row.deliveryRecord?.id || `${row.customer.id}-${reg.mealDate}-${reg.mealType}`,
+          delivery_date: reg.mealDate,
+          meal_type: reg.mealType,
+          status: row.effectiveStatus,
+          quantity: row.quantity,
+          price: row.effectivePrice,
+          notes: row.deliveryRecord?.notes || row.customer.delivery_notes || "",
+          updated_at: row.deliveryRecord?.updated_at,
+          customer: row.customer,
+        });
+      }
+    }
+
+    return combined.sort((a, b) => {
+      const nameCmp = a.customer.name.localeCompare(b.customer.name);
+      if (nameCmp !== 0) return nameCmp;
+      return a.meal_type.localeCompare(b.meal_type);
+    });
+  }
+
+  // Range mode: query recorded delivery_records between fromDate and toDate
+  const fromDate = params.fromDate || getTodayDateIST();
+  const toDate = params.toDate || fromDate;
+
+  if (fromDate > toDate) {
+    throw new Error("From Date cannot be later than To Date.");
+  }
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    let q = supabase
+      .from("delivery_records")
+      .select("*, customer:customers(*)")
+      .gte("delivery_date", fromDate)
+      .lte("delivery_date", toDate)
+      .order("delivery_date", { ascending: false });
+
+    if (mealFilter === "lunch" || mealFilter === "dinner") {
+      q = q.eq("meal_type", mealFilter);
+    }
+
+    const { data, error } = await q;
+    if (error) {
+      console.error("Supabase error in getDeliveryLogs:", error);
+      throw new Error(`Failed to fetch delivery logs: ${error.message}`);
+    }
+
+    return ((data || []) as any[])
+      .filter((r) => r.customer)
+      .map((r) => {
+        const cleanCust = formatCustomerRecord(r.customer);
+        return {
+          id: r.id,
+          delivery_date: r.delivery_date,
+          meal_type: r.meal_type as MealType,
+          status: r.status as DeliveryStatus,
+          quantity: Number(r.quantity) || 0,
+          price: Number(r.price) || 0,
+          notes: r.notes || cleanCust.delivery_notes || "",
+          updated_at: r.updated_at,
+          customer: cleanCust,
+        };
+      })
+      .sort((a, b) => {
+        const dateCmp = b.delivery_date.localeCompare(a.delivery_date);
+        if (dateCmp !== 0) return dateCmp;
+        const nameCmp = a.customer.name.localeCompare(b.customer.name);
+        if (nameCmp !== 0) return nameCmp;
+        return a.meal_type.localeCompare(b.meal_type);
+      });
+  }
+
+  // Local fallback
+  const store = loadLocalStore();
+  return store.deliveryRecords
+    .filter((r) => {
+      const inRange = r.delivery_date >= fromDate && r.delivery_date <= toDate;
+      const mealMatch = mealFilter === "all" || r.meal_type === mealFilter;
+      return inRange && mealMatch;
+    })
+    .map((r) => {
+      const cust = store.customers.find((c) => c.id === r.customer_id);
+      if (!cust) return null;
+      return {
+        id: r.id,
+        delivery_date: r.delivery_date,
+        meal_type: r.meal_type,
+        status: r.status,
+        quantity: r.quantity,
+        price: r.price,
+        notes: r.notes || cust.delivery_notes || "",
+        updated_at: r.updated_at,
+        customer: formatCustomerRecord(cust),
+      };
+    })
+    .filter(Boolean) as DeliveryLogItem[];
 }
 
 // ----------------------------------------------------------------------
