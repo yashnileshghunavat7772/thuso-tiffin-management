@@ -680,6 +680,23 @@ export async function updateSubscription(
 // ----------------------------------------------------------------------
 // DAILY REGISTER (HIGHEST OPERATIONAL PRIORITY)
 // ----------------------------------------------------------------------
+function toDbDeliveryStatus(status: DeliveryStatus): string {
+  if (status === "no_meal") return "not_taken";
+  if (status === "ordered") return "scheduled";
+  return status;
+}
+
+function fromDbDeliveryStatus(dbStatus?: string): DeliveryStatus {
+  if (!dbStatus) return "pending";
+  if (dbStatus === "scheduled") return "ordered";
+  if (dbStatus === "not_taken") return "no_meal";
+  return dbStatus as DeliveryStatus;
+}
+
+function isBillableDeliveryStatus(status: DeliveryStatus | string): boolean {
+  return status === "ordered" || status === "delivered" || status === "extra" || status === "scheduled";
+}
+
 export async function getDailyRegister(
   dateStr: string,
   mealType: MealType
@@ -741,7 +758,11 @@ export async function getDailyRegister(
       throw new Error(`Failed to load delivery records: ${dErr.message}`);
     }
 
+    const seenCustomerIds = new Set<string>();
     for (const customer of (activeCustomers || []) as Customer[]) {
+      if (seenCustomerIds.has(customer.id)) continue;
+      seenCustomerIds.add(customer.id);
+
       const sub =
         ((subs || []).find((s: any) => s.customer_id === customer.id) as Subscription) || {
           id: `sub-default-${customer.id}`,
@@ -767,26 +788,24 @@ export async function getDailyRegister(
       let price = mealType === "lunch" ? sub.lunch_rate : sub.dinner_rate;
 
       if (record) {
-        effectiveStatus = record.status as DeliveryStatus;
-        quantity = record.quantity;
-        price = record.price;
+        effectiveStatus = fromDbDeliveryStatus(record.status);
+        quantity = isBillableDeliveryStatus(effectiveStatus) ? Number(record.quantity) || 1 : 0;
+        price = Number(record.price) || price;
       }
 
       counts[effectiveStatus] = (counts[effectiveStatus] || 0) + 1;
       counts.total += 1;
 
-      if (
-        effectiveStatus === "ordered" ||
-        effectiveStatus === "delivered" ||
-        effectiveStatus === "extra"
-      ) {
+      if (isBillableDeliveryStatus(effectiveStatus)) {
         counts.kitchenTotal += quantity || 1;
       }
 
       rows.push({
         customer: formatCustomerRecord(customer),
         subscription: sub,
-        deliveryRecord: record as DeliveryRecord | undefined,
+        deliveryRecord: record
+          ? ({ ...record, status: effectiveStatus, quantity } as DeliveryRecord)
+          : undefined,
         effectiveStatus,
         effectivePrice: price,
         quantity,
@@ -886,11 +905,16 @@ export async function updateDeliveryRecord(params: {
     const defaultPrice =
       params.mealType === "lunch" ? sub?.lunch_rate || 60 : sub?.dinner_rate || 60;
 
-    // Normalize status to match PostgreSQL schema CHECK constraint:
-    // CHECK (status IN ('scheduled', 'delivered', 'not_taken', 'cancelled', 'extra', 'pending'))
-    let dbStatus = params.status as string;
-    if (dbStatus === "no_meal") dbStatus = "not_taken";
-    if (dbStatus === "ordered") dbStatus = "scheduled";
+    // Check existing record so we don't send duplicate delivery notifications
+    const { data: existingRow } = await supabase
+      .from("delivery_records")
+      .select("status")
+      .eq("customer_id", params.customerId)
+      .eq("delivery_date", params.dateStr)
+      .eq("meal_type", params.mealType)
+      .maybeSingle();
+
+    const dbStatus = toDbDeliveryStatus(params.status);
 
     // CHECK (quantity > 0)
     const finalQuantity = Math.max(1, params.quantity ?? 1);
@@ -925,7 +949,7 @@ export async function updateDeliveryRecord(params: {
       throw new Error(`Failed to update delivery: ${error.message}`);
     }
 
-    if (dbStatus === "delivered") {
+    if (dbStatus === "delivered" && existingRow?.status !== "delivered") {
       await addNotification({
         customer_id: params.customerId,
         title: `${params.mealType === "lunch" ? "Lunch" : "Dinner"} Tiffin Delivered`,
@@ -934,7 +958,10 @@ export async function updateDeliveryRecord(params: {
       });
     }
 
-    return data as DeliveryRecord;
+    return {
+      ...(data as DeliveryRecord),
+      status: fromDbDeliveryStatus(data.status),
+    };
   }
 
   // Local fallback
@@ -943,7 +970,7 @@ export async function updateDeliveryRecord(params: {
   const defaultPrice =
     params.mealType === "lunch" ? sub?.lunch_rate || 60 : sub?.dinner_rate || 60;
 
-  const isNoMeal = params.status === "no_meal" || params.status === "cancelled";
+  const isNoMeal = params.status === "no_meal" || params.status === "cancelled" || params.status === "pending";
   const finalQuantity = isNoMeal ? 0 : params.quantity !== undefined ? params.quantity : 1;
   const finalPrice = isNoMeal
     ? 0
@@ -994,6 +1021,128 @@ export async function updateDeliveryRecord(params: {
   return updatedRecord;
 }
 
+/**
+ * Batch saves daily marks atomically for a given date & meal type.
+ * Deduplicates entries by customerId so zero duplicate rows or notifications are ever created.
+ */
+export async function saveDailyMarks(params: {
+  dateStr: string;
+  mealType: MealType;
+  marks: Array<{
+    customerId: string;
+    status: DeliveryStatus;
+    quantity?: number;
+    price?: number;
+    notes?: string;
+  }>;
+  updatedBy?: string;
+}): Promise<{ savedCount: number }> {
+  // Deduplicate marks by customerId (last mark wins)
+  const dedupedMap = new Map<string, (typeof params.marks)[number]>();
+  for (const m of params.marks) {
+    if (m.customerId) {
+      dedupedMap.set(m.customerId, m);
+    }
+  }
+  const uniqueMarks = Array.from(dedupedMap.values());
+  if (uniqueMarks.length === 0) return { savedCount: 0 };
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const customerIds = uniqueMarks.map((m) => m.customerId);
+
+    const [{ data: subs }, { data: existingRows }] = await Promise.all([
+      supabase
+        .from("subscriptions")
+        .select("*")
+        .in("customer_id", customerIds)
+        .eq("status", "active"),
+      supabase
+        .from("delivery_records")
+        .select("customer_id, status")
+        .eq("delivery_date", params.dateStr)
+        .eq("meal_type", params.mealType)
+        .in("customer_id", customerIds),
+    ]);
+
+    const subMap = new Map<string, any>();
+    for (const s of subs || []) {
+      subMap.set(s.customer_id, s);
+    }
+
+    const prevStatusMap = new Map<string, string>();
+    for (const r of existingRows || []) {
+      prevStatusMap.set(r.customer_id, r.status);
+    }
+
+    const now = new Date().toISOString();
+    const upsertRows = uniqueMarks.map((m) => {
+      const sub = subMap.get(m.customerId);
+      const defaultPrice =
+        params.mealType === "lunch" ? sub?.lunch_rate || 60 : sub?.dinner_rate || 60;
+      const dbStatus = toDbDeliveryStatus(m.status);
+      const finalQuantity = Math.max(1, Math.round(Number(m.quantity) || 1));
+      const finalPrice =
+        m.price !== undefined
+          ? m.price
+          : dbStatus === "extra"
+          ? sub?.extra_meal_rate || 70
+          : defaultPrice;
+
+      return {
+        customer_id: m.customerId,
+        subscription_id: sub?.id && isValidUUID(sub.id) ? sub.id : null,
+        delivery_date: params.dateStr,
+        meal_type: params.mealType,
+        status: dbStatus,
+        quantity: finalQuantity,
+        price: finalPrice,
+        notes: m.notes || null,
+        updated_by: params.updatedBy && isValidUUID(params.updatedBy) ? params.updatedBy : null,
+        updated_at: now,
+      };
+    });
+
+    const { error } = await supabase
+      .from("delivery_records")
+      .upsert(upsertRows, { onConflict: "customer_id,delivery_date,meal_type" });
+
+    if (error) {
+      console.error("Supabase error in saveDailyMarks:", error);
+      throw new Error(`Failed to save daily marks: ${error.message}`);
+    }
+
+    // Send delivery notification only for customers newly transitioned into "delivered"
+    for (const row of upsertRows) {
+      if (row.status === "delivered" && prevStatusMap.get(row.customer_id) !== "delivered") {
+        await addNotification({
+          customer_id: row.customer_id,
+          title: `${params.mealType === "lunch" ? "Lunch" : "Dinner"} Tiffin Delivered`,
+          message: `Your ${params.mealType} meal has been marked delivered for ${params.dateStr}. Enjoy!`,
+          type: "delivery",
+        });
+      }
+    }
+
+    return { savedCount: upsertRows.length };
+  }
+
+  // Local fallback
+  for (const m of uniqueMarks) {
+    await updateDeliveryRecord({
+      customerId: m.customerId,
+      dateStr: params.dateStr,
+      mealType: params.mealType,
+      status: m.status,
+      quantity: m.quantity,
+      price: m.price,
+      notes: m.notes,
+      updatedBy: params.updatedBy,
+    });
+  }
+  return { savedCount: uniqueMarks.length };
+}
+
 export async function bulkUpdateDeliveries(params: {
   dateStr: string;
   mealType: MealType;
@@ -1001,16 +1150,17 @@ export async function bulkUpdateDeliveries(params: {
   status: DeliveryStatus;
   updatedBy?: string;
 }): Promise<number> {
-  for (const customerId of params.customerIds) {
-    await updateDeliveryRecord({
+  const uniqueIds = Array.from(new Set(params.customerIds));
+  const result = await saveDailyMarks({
+    dateStr: params.dateStr,
+    mealType: params.mealType,
+    marks: uniqueIds.map((customerId) => ({
       customerId,
-      dateStr: params.dateStr,
-      mealType: params.mealType,
       status: params.status,
-      updatedBy: params.updatedBy,
-    });
-  }
-  return params.customerIds.length;
+    })),
+    updatedBy: params.updatedBy,
+  });
+  return result.savedCount;
 }
 
 export interface DeliveryLogItem {
@@ -1052,11 +1202,13 @@ export async function getDeliveryLogs(params: {
       mealsToFetch.map((m) => getDailyRegister(targetDate, m))
     );
 
-    const combined: DeliveryLogItem[] = [];
+    const combinedMap = new Map<string, DeliveryLogItem>();
     for (const reg of results) {
       for (const row of reg.rows) {
-        combined.push({
-          id: row.deliveryRecord?.id || `${row.customer.id}-${reg.mealDate}-${reg.mealType}`,
+        const dedupKey = `${row.customer.id}-${reg.mealDate}-${reg.mealType}`;
+        if (combinedMap.has(dedupKey)) continue;
+        combinedMap.set(dedupKey, {
+          id: row.deliveryRecord?.id || dedupKey,
           delivery_date: reg.mealDate,
           meal_type: reg.mealType,
           status: row.effectiveStatus,
@@ -1069,7 +1221,7 @@ export async function getDeliveryLogs(params: {
       }
     }
 
-    return combined.sort((a, b) => {
+    return Array.from(combinedMap.values()).sort((a, b) => {
       const nameCmp = a.customer.name.localeCompare(b.customer.name);
       if (nameCmp !== 0) return nameCmp;
       return a.meal_type.localeCompare(b.meal_type);
@@ -1103,29 +1255,35 @@ export async function getDeliveryLogs(params: {
       throw new Error(`Failed to fetch delivery logs: ${error.message}`);
     }
 
-    return ((data || []) as any[])
-      .filter((r) => r.customer)
-      .map((r) => {
-        const cleanCust = formatCustomerRecord(r.customer);
-        return {
-          id: r.id,
-          delivery_date: r.delivery_date,
-          meal_type: r.meal_type as MealType,
-          status: r.status as DeliveryStatus,
-          quantity: Number(r.quantity) || 0,
-          price: Number(r.price) || 0,
-          notes: r.notes || cleanCust.delivery_notes || "",
-          updated_at: r.updated_at,
-          customer: cleanCust,
-        };
-      })
-      .sort((a, b) => {
-        const dateCmp = b.delivery_date.localeCompare(a.delivery_date);
-        if (dateCmp !== 0) return dateCmp;
-        const nameCmp = a.customer.name.localeCompare(b.customer.name);
-        if (nameCmp !== 0) return nameCmp;
-        return a.meal_type.localeCompare(b.meal_type);
+    const dedupedRange = new Map<string, DeliveryLogItem>();
+    for (const r of (data || []) as any[]) {
+      if (!r.customer) continue;
+      const cleanCust = formatCustomerRecord(r.customer);
+      const normStatus = fromDbDeliveryStatus(r.status);
+      const normQty = isBillableDeliveryStatus(normStatus) ? Number(r.quantity) || 1 : 0;
+      const dedupKey = `${cleanCust.id}-${r.delivery_date}-${r.meal_type}`;
+      if (dedupedRange.has(dedupKey)) continue;
+
+      dedupedRange.set(dedupKey, {
+        id: r.id,
+        delivery_date: r.delivery_date,
+        meal_type: r.meal_type as MealType,
+        status: normStatus,
+        quantity: normQty,
+        price: Number(r.price) || 0,
+        notes: r.notes || cleanCust.delivery_notes || "",
+        updated_at: r.updated_at,
+        customer: cleanCust,
       });
+    }
+
+    return Array.from(dedupedRange.values()).sort((a, b) => {
+      const dateCmp = b.delivery_date.localeCompare(a.delivery_date);
+      if (dateCmp !== 0) return dateCmp;
+      const nameCmp = a.customer.name.localeCompare(b.customer.name);
+      if (nameCmp !== 0) return nameCmp;
+      return a.meal_type.localeCompare(b.meal_type);
+    });
   }
 
   // Local fallback
@@ -1186,7 +1344,10 @@ export async function getCustomerCalendar(
       console.error("Supabase error in getCustomerCalendar:", error);
       throw new Error(`Failed to load calendar records: ${error.message}`);
     }
-    records = (data || []) as DeliveryRecord[];
+    records = ((data || []) as DeliveryRecord[]).map((r) => ({
+      ...r,
+      status: fromDbDeliveryStatus(r.status),
+    }));
   } else {
     const store = loadLocalStore();
     records = store.deliveryRecords.filter(
@@ -1449,9 +1610,12 @@ export async function generateInvoice(params: {
         console.error("Supabase error in generateInvoice (deliveries):", error);
         throw new Error(`Failed to fetch deliveries for invoice: ${error.message}`);
       }
-      records = ((data || []) as DeliveryRecord[]).filter(
-        (r) => r.status === "delivered" || r.status === "ordered" || r.status === "extra"
-      );
+      records = ((data || []) as DeliveryRecord[])
+        .map((r) => ({
+          ...r,
+          status: fromDbDeliveryStatus(r.status),
+        }))
+        .filter((r) => isBillableDeliveryStatus(r.status));
     } else {
       const store = loadLocalStore();
       records = store.deliveryRecords.filter(
@@ -2008,25 +2172,26 @@ export async function getAdminDashboardStats() {
       throw new Error(`Failed to load delivery statistics: ${dErr.message}`);
     }
 
-    const deliveries = todayDeliveries || [];
+    const deliveries = (todayDeliveries || []).map((r: any) => ({
+      ...r,
+      status: fromDbDeliveryStatus(r.status),
+    }));
     const lunchDelivered = deliveries.filter(
       (r: any) =>
-        r.meal_type === "lunch" &&
-        (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
+        r.meal_type === "lunch" && isBillableDeliveryStatus(r.status)
     ).length;
     const lunchPending = deliveries.filter(
       (r: any) =>
-        r.meal_type === "lunch" && (r.status === "pending" || r.status === "scheduled")
+        r.meal_type === "lunch" && r.status === "pending"
     ).length;
 
     const dinnerDelivered = deliveries.filter(
       (r: any) =>
-        r.meal_type === "dinner" &&
-        (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
+        r.meal_type === "dinner" && isBillableDeliveryStatus(r.status)
     ).length;
     const dinnerPending = deliveries.filter(
       (r: any) =>
-        r.meal_type === "dinner" && (r.status === "pending" || r.status === "scheduled")
+        r.meal_type === "dinner" && r.status === "pending"
     ).length;
 
     const totalMealsDeliveredToday = lunchDelivered + dinnerDelivered;

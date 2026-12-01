@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import {
   Truck,
   Calendar as CalendarIcon,
@@ -12,6 +13,7 @@ import {
   Moon,
   CalendarRange,
   AlertCircle,
+  ClipboardList,
 } from "lucide-react";
 import {
   formatDate,
@@ -39,6 +41,21 @@ export default function DeliveriesPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const qDate = sp.get("date");
+      const qMeal = sp.get("meal");
+      if (qDate) {
+        setDateMode("date");
+        setSelectedDate(qDate);
+      }
+      if (qMeal === "lunch" || qMeal === "dinner" || qMeal === "all") {
+        setFilterMeal(qMeal);
+      }
+    }
+  }, []);
+
   const fetchDeliveries = async () => {
     setLoading(true);
     setError(null);
@@ -48,7 +65,7 @@ export default function DeliveriesPage() {
           ? `mode=date&date=${encodeURIComponent(selectedDate)}&meal=${filterMeal}`
           : `mode=range&from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}&meal=${filterMeal}`;
 
-      const res = await fetch(`/api/deliveries?${query}`);
+      const res = await fetch(`/api/deliveries?${query}`, { cache: "no-store" });
       const data = await res.json();
       if (res.ok) {
         setLogs(Array.isArray(data.logs) ? data.logs : []);
@@ -146,15 +163,25 @@ export default function DeliveriesPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={fetchDeliveries}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors self-start sm:self-auto"
-        >
-          <RefreshCw className={cn("w-3.5 h-3.5 text-stone-500", loading && "animate-spin")} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Link
+            href={`/admin/daily-register?date=${selectedDate}&meal=${filterMeal === "dinner" ? "dinner" : "lunch"}`}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs font-bold transition-colors shadow-2xs"
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            <span>Edit in Daily Register</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={fetchDeliveries}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors"
+          >
+            <RefreshCw className={cn("w-3.5 h-3.5 text-stone-500", loading && "animate-spin")} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* Date-Wise Selection Bar */}

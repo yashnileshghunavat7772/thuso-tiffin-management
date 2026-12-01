@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
   Calendar as CalendarIcon,
@@ -8,25 +8,21 @@ import {
   Moon,
   Search,
   CheckCircle2,
-  Clock,
   XCircle,
   PlusCircle,
-  AlertTriangle,
   RefreshCw,
-  Phone,
-  MapPin,
   Check,
   ChevronLeft,
   ChevronRight,
-  Filter,
-  CheckSquare,
-  Square,
   Save,
   Info,
   Utensils,
   MessageSquare,
   Truck,
-  Sparkles,
+  RotateCcw,
+  Minus,
+  Plus,
+  ExternalLink,
 } from "lucide-react";
 import { MealType, DeliveryStatus, DailyRegisterRow } from "@/types";
 import {
@@ -38,11 +34,18 @@ import {
   cn,
 } from "@/lib/utils";
 
+interface DraftMark {
+  status: DeliveryStatus;
+  quantity: number;
+  notes?: string;
+}
+
 export default function DailyRegisterPage() {
   const todayDate = getTodayDateIST();
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   const [selectedMeal, setSelectedMeal] = useState<MealType>("lunch");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const [activeTabMode, setActiveTabMode] = useState<"poll" | "delivery">("poll");
 
   const [registerData, setRegisterData] = useState<{
@@ -50,17 +53,48 @@ export default function DailyRegisterPage() {
     counts: any;
   } | null>(null);
 
+  // Staged local changes keyed strictly by customer.id (prevents duplicates & enables "Save My Marks")
+  const [draftMarks, setDraftMarks] = useState<Record<string, DraftMark>>({});
+
   const [loading, setLoading] = useState<boolean>(true);
+  const [saving, setSaving] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Fetch register data
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const qDate = sp.get("date");
+      const qMeal = sp.get("meal");
+      if (qDate) setSelectedDate(qDate);
+      if (qMeal === "lunch" || qMeal === "dinner") setSelectedMeal(qMeal);
+    }
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  // Fetch register data from Supabase without stale caching
   const fetchRegister = async (date: string, meal: MealType) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/daily-register?date=${date}&meal=${meal}`);
+      const res = await fetch(`/api/daily-register?date=${date}&meal=${meal}`, {
+        cache: "no-store",
+      });
       if (res.ok) {
         const data = await res.json();
-        setRegisterData(data);
+        // Deduplicate rows defensively by customer.id
+        const seen = new Set<string>();
+        const uniqueRows: DailyRegisterRow[] = [];
+        for (const r of data.rows || []) {
+          if (r?.customer?.id && !seen.has(r.customer.id)) {
+            seen.add(r.customer.id);
+            uniqueRows.push(r);
+          }
+        }
+        setRegisterData({ ...data, rows: uniqueRows });
+        setDraftMarks({});
       }
     } catch (err) {
       console.error("Failed to load daily register:", err);
@@ -73,153 +107,304 @@ export default function DailyRegisterPage() {
     fetchRegister(selectedDate, selectedMeal);
   }, [selectedDate, selectedMeal]);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
+  // Compute effective rows merging saved DB rows + unsaved local draftMarks
+  const mergedRows = useMemo(() => {
+    return (registerData?.rows || []).map((row) => {
+      const draft = draftMarks[row.customer.id];
+      if (!draft) {
+        return { ...row, isDirty: false };
+      }
+      return {
+        ...row,
+        effectiveStatus: draft.status,
+        quantity: draft.quantity,
+        isDirty:
+          draft.status !== row.effectiveStatus ||
+          draft.quantity !== row.quantity,
+      };
+    });
+  }, [registerData, draftMarks]);
 
-  // Change single customer status
-  const handleUpdateStatus = async (
+  const dirtyList = useMemo(
+    () => mergedRows.filter((r) => r.isDirty),
+    [mergedRows]
+  );
+  const dirtyCount = dirtyList.length;
+
+  // Stage a local preference mark (NEVER locks out or auto-delivers without Save My Marks)
+  const handleStageMark = (
     customerId: string,
     newStatus: DeliveryStatus,
-    quantity = 1,
+    quantity?: number,
     notes?: string
   ) => {
-    try {
-      const res = await fetch("/api/daily-register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerId,
-          dateStr: selectedDate,
-          mealType: selectedMeal,
+    const existingRow = (registerData?.rows || []).find(
+      (r) => r.customer.id === customerId
+    );
+    const currentMerged = mergedRows.find((r) => r.customer.id === customerId);
+
+    const isInactive =
+      newStatus === "no_meal" ||
+      newStatus === "not_taken" ||
+      newStatus === "cancelled" ||
+      newStatus === "pending";
+
+    const nextQty = isInactive
+      ? 0
+      : quantity !== undefined
+      ? Math.max(1, quantity)
+      : Math.max(1, currentMerged?.quantity || 1);
+
+    setDraftMarks((prev) => {
+      const next = { ...prev };
+      // If reverting back to exact saved DB state, remove from dirty map
+      if (
+        existingRow &&
+        existingRow.effectiveStatus === newStatus &&
+        existingRow.quantity === nextQty &&
+        notes === undefined
+      ) {
+        delete next[customerId];
+      } else {
+        next[customerId] = {
           status: newStatus,
-          quantity: newStatus === "no_meal" || newStatus === "cancelled" ? 0 : quantity,
-          notes,
-          updatedBy: "admin@thusotiffin.com",
-        }),
-      });
-
-      if (res.ok) {
-        // Optimistically update
-        setRegisterData((prev) => {
-          if (!prev) return null;
-          const updatedRows = prev.rows.map((row) => {
-            if (row.customer.id === customerId) {
-              return {
-                ...row,
-                effectiveStatus: newStatus,
-                quantity: newStatus === "no_meal" ? 0 : quantity,
-                notes: notes !== undefined ? notes : row.deliveryRecord?.notes,
-              };
-            }
-            return row;
-          });
-
-          // Recalculate kitchen totals
-          let kitchenTotal = 0;
-          for (const r of updatedRows) {
-            if (r.effectiveStatus === "ordered" || r.effectiveStatus === "delivered" || r.effectiveStatus === "extra") {
-              kitchenTotal += (r.quantity || 1);
-            }
-          }
-
-          return {
-            ...prev,
-            rows: updatedRows,
-            counts: { ...prev.counts, kitchenTotal },
-          };
-        });
-
-        const statusLabel =
-          newStatus === "ordered" || newStatus === "delivered"
-            ? "YES (Order Placed)"
-            : newStatus === "no_meal"
-            ? "NO (Opted Out)"
-            : newStatus.toUpperCase();
-
-        showToast(`Saved: ${statusLabel}`);
+          quantity: nextQty,
+          notes:
+            notes !== undefined
+              ? notes
+              : newStatus === "ordered"
+              ? "Order placed (YES)"
+              : newStatus === "no_meal"
+              ? "Opted out (NO)"
+              : newStatus === "extra"
+              ? `Extra tiffin (${nextQty})`
+              : newStatus === "cancelled"
+              ? "Cancelled"
+              : newStatus === "pending"
+              ? "Reset to pending"
+              : currentMerged?.deliveryRecord?.notes,
+        };
       }
-    } catch (err) {
-      console.error("Update failed:", err);
-    }
+      return next;
+    });
   };
 
-  // Mark all "Yes/Ordered" as "Delivered" once food is dispatched
-  const handleMarkAllDelivered = async () => {
-    if (!registerData) return;
-    const orderedCusts = registerData.rows
-      .filter((r) => r.effectiveStatus === "ordered")
-      .map((r) => r.customer.id);
-
-    if (orderedCusts.length === 0) {
-      showToast("No active pending orders to mark as delivered.");
+  // Save all staged marks in ONE deduplicated batch request
+  const handleSaveMarks = async () => {
+    if (dirtyCount === 0) {
+      showToast("All marks are already saved!");
       return;
     }
 
+    setSaving(true);
     try {
+      const marksPayload = dirtyList.map((r) => ({
+        customerId: r.customer.id,
+        status: r.effectiveStatus,
+        quantity: r.quantity,
+        notes: draftMarks[r.customer.id]?.notes,
+      }));
+
       const res = await fetch("/api/daily-register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "bulk",
-          customerIds: orderedCusts,
+          action: "save_marks",
           dateStr: selectedDate,
           mealType: selectedMeal,
-          status: "delivered",
+          marks: marksPayload,
           updatedBy: "admin@thusotiffin.com",
         }),
       });
 
       if (res.ok) {
-        showToast(`Marked ${orderedCusts.length} meals as DELIVERED!`);
-        fetchRegister(selectedDate, selectedMeal);
+        const result = await res.json();
+        showToast(
+          `Saved ${result.savedCount} mark(s)! Updated in Delivery Logs & Billing.`
+        );
+        await fetchRegister(selectedDate, selectedMeal);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to save marks. Please try again.");
+      }
+    } catch (err: any) {
+      console.error("Failed to save marks:", err);
+      showToast("Error saving marks. Please check connection.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDiscardMarks = () => {
+    setDraftMarks({});
+    showToast("Unsaved edits discarded.");
+  };
+
+  // Mark all YES (Ordered) customers as Delivered (stages or saves cleanly without duplicates)
+  const handleMarkAllDelivered = async () => {
+    const orderedIds = Array.from(
+      new Set(
+        mergedRows
+          .filter((r) => r.effectiveStatus === "ordered")
+          .map((r) => r.customer.id)
+      )
+    );
+
+    if (orderedIds.length === 0) {
+      showToast("No active YES (Ordered) meals pending delivery.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      // Include any other unsaved marks + flip all ordered rows to delivered in ONE batch
+      const marksMap = new Map<
+        string,
+        { customerId: string; status: DeliveryStatus; quantity: number; notes?: string }
+      >();
+
+      for (const r of dirtyList) {
+        marksMap.set(r.customer.id, {
+          customerId: r.customer.id,
+          status: r.effectiveStatus,
+          quantity: r.quantity,
+          notes: draftMarks[r.customer.id]?.notes,
+        });
+      }
+
+      for (const r of mergedRows) {
+        if (r.effectiveStatus === "ordered") {
+          marksMap.set(r.customer.id, {
+            customerId: r.customer.id,
+            status: "delivered",
+            quantity: Math.max(1, r.quantity || 1),
+            notes: "Marked delivered in handover",
+          });
+        }
+      }
+
+      const res = await fetch("/api/daily-register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_marks",
+          dateStr: selectedDate,
+          mealType: selectedMeal,
+          marks: Array.from(marksMap.values()),
+          updatedBy: "admin@thusotiffin.com",
+        }),
+      });
+
+      if (res.ok) {
+        showToast(
+          `Marked ${orderedIds.length} YES order(s) as DELIVERED! You can still edit any row anytime.`
+        );
+        await fetchRegister(selectedDate, selectedMeal);
       }
     } catch (err) {
       console.error(err);
+      showToast("Failed to mark deliveries.");
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const tryChangeDate = (nextDate: string) => {
+    if (dirtyCount > 0) {
+      if (
+        !window.confirm(
+          `You have ${dirtyCount} unsaved mark(s). Discard unsaved marks and switch date?`
+        )
+      ) {
+        return;
+      }
+    }
+    setSelectedDate(nextDate);
+  };
+
+  const tryChangeMeal = (nextMeal: MealType) => {
+    if (nextMeal === selectedMeal) return;
+    if (dirtyCount > 0) {
+      if (
+        !window.confirm(
+          `You have ${dirtyCount} unsaved mark(s). Discard unsaved marks and switch meal?`
+        )
+      ) {
+        return;
+      }
+    }
+    setSelectedMeal(nextMeal);
   };
 
   // Date step helper
   const handleDateShift = (days: number) => {
     const cur = new Date(`${selectedDate}T00:00:00Z`);
     cur.setUTCDate(cur.getUTCDate() + days);
-    const nextDate = cur.toISOString().slice(0, 10);
-    setSelectedDate(nextDate);
+    tryChangeDate(cur.toISOString().slice(0, 10));
   };
 
   // Filtered rows
-  const filteredRows = (registerData?.rows || []).filter((row) => {
-    return (
-      row.customer.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      row.customer.phone.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      row.customer.customer_number.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+  const filteredRows = mergedRows.filter((row) => {
+    const q = searchQuery.toLowerCase();
+    const matchesSearch =
+      row.customer.name.toLowerCase().includes(q) ||
+      row.customer.phone.toLowerCase().includes(q) ||
+      row.customer.customer_number.toLowerCase().includes(q);
+    if (!matchesSearch) return false;
+
+    if (statusFilter === "all") return true;
+    if (statusFilter === "yes") {
+      return (
+        row.effectiveStatus === "ordered" ||
+        row.effectiveStatus === "delivered" ||
+        row.effectiveStatus === "extra"
+      );
+    }
+    if (statusFilter === "no") {
+      return (
+        row.effectiveStatus === "no_meal" ||
+        row.effectiveStatus === "not_taken" ||
+        row.effectiveStatus === "cancelled"
+      );
+    }
+    return row.effectiveStatus === statusFilter;
   });
 
-  // Calculate live kitchen counts from current data
-  const yesOrdersCount = (registerData?.rows || []).filter(
-    (r) => r.effectiveStatus === "ordered" || r.effectiveStatus === "delivered" || r.effectiveStatus === "extra"
-  ).length;
-
-  const noVotesCount = (registerData?.rows || []).filter(
-    (r) => r.effectiveStatus === "no_meal" || r.effectiveStatus === "cancelled"
+  // Calculate live kitchen counts from mergedRows (includes staged edits immediately)
+  const orderedCount = mergedRows.filter((r) => r.effectiveStatus === "ordered").length;
+  const deliveredCount = mergedRows.filter((r) => r.effectiveStatus === "delivered").length;
+  const extraCount = mergedRows.filter((r) => r.effectiveStatus === "extra").length;
+  const yesOrdersTiffins = mergedRows.reduce((sum, r) => {
+    if (
+      r.effectiveStatus === "ordered" ||
+      r.effectiveStatus === "delivered" ||
+      r.effectiveStatus === "extra"
+    ) {
+      return sum + (r.quantity || 1);
+    }
+    return sum;
+  }, 0);
+  const noVotesCount = mergedRows.filter(
+    (r) =>
+      r.effectiveStatus === "no_meal" ||
+      r.effectiveStatus === "not_taken" ||
+      r.effectiveStatus === "cancelled"
   ).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-24">
       {/* Toast message banner */}
       {toastMessage && (
         <div className="fixed top-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-stone-700 animate-in fade-in slide-in-from-top-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Header: Title & Info */}
+      {/* Header: Title & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-stone-900">
               Daily Tiffin Entry (WhatsApp Poll Digitizer)
             </h1>
@@ -228,43 +413,103 @@ export default function DailyRegisterPage() {
             </span>
           </div>
           <p className="text-xs text-stone-500 mt-0.5">
-            Record daily WhatsApp group votes (Yes / No) and mark delivered meals. Automatic monthly billing calculation.
+            Mark daily YES / NO votes or deliveries, edit any entry anytime without duplicates, and click{" "}
+            <strong className="text-stone-800">Save My Marks</strong> to sync across Delivery Logs &amp; Billing.
           </p>
         </div>
 
-        <button
-          onClick={() => fetchRegister(selectedDate, selectedMeal)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-700 transition-colors self-start sm:self-auto shadow-2xs"
-        >
-          <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Link
+            href={`/admin/deliveries?date=${selectedDate}&meal=${selectedMeal}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-700 transition-colors shadow-2xs"
+          >
+            <span>Delivery Logs</span>
+            <ExternalLink className="w-3 h-3 text-stone-400" />
+          </Link>
+
+          <button
+            onClick={() => fetchRegister(selectedDate, selectedMeal)}
+            disabled={loading || saving}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-700 transition-colors shadow-2xs"
+          >
+            <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
+            <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSaveMarks}
+            disabled={saving || dirtyCount === 0}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm",
+              dirtyCount > 0
+                ? "bg-amber-500 hover:bg-amber-600 text-stone-950 ring-2 ring-amber-300"
+                : "bg-stone-100 text-stone-400 border border-stone-200 cursor-default"
+            )}
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>
+              {saving
+                ? "Saving..."
+                : dirtyCount > 0
+                ? `Save My Marks (${dirtyCount})`
+                : "All Marks Saved"}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* PROMINENT KITCHEN PREPARATION TOTALS BANNER */}
       <div className="bg-gradient-to-r from-thuso-800 to-thuso-900 text-white rounded-3xl p-5 sm:p-6 shadow-md">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold">
               <Utensils className="w-3.5 h-3.5" />
-              <span>Today’s Kitchen Order Count — {formatDate(selectedDate)}</span>
+              <span>Kitchen Order Count — {formatDate(selectedDate)}</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-              {yesOrdersCount} {selectedMeal.toUpperCase()} Tiffins Ordered (Vote: YES)
+              {yesOrdersTiffins} {selectedMeal.toUpperCase()} Tiffins Active
             </h2>
-            <p className="text-xs text-stone-300">
-              {noVotesCount} customer(s) voted NO / opted out. Only YES orders are prepared and billed.
-            </p>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-stone-300">
+              <span className="px-2 py-0.5 rounded-md bg-white/10 font-semibold text-white">
+                {orderedCount} Ordered (YES)
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 font-semibold text-emerald-200">
+                {deliveredCount} Delivered
+              </span>
+              {extraCount > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-sky-500/20 font-semibold text-sky-200">
+                  {extraCount} Extra
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded-md bg-white/5 text-stone-300">
+                {noVotesCount} NO / Cancelled
+              </span>
+            </div>
           </div>
 
-          {/* Quick Handover Button */}
-          <div className="flex items-center gap-2">
+          {/* Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {dirtyCount > 0 && (
+              <button
+                type="button"
+                onClick={handleSaveMarks}
+                disabled={saving}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs sm:text-sm shadow-md transition-all"
+              >
+                <Save className="w-4 h-4" />
+                <span>{saving ? "Saving..." : `Save My Marks (${dirtyCount})`}</span>
+              </button>
+            )}
+
             <button
+              type="button"
               onClick={handleMarkAllDelivered}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs sm:text-sm shadow-md transition-all"
+              disabled={saving || orderedCount === 0}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-stone-950 font-bold text-xs sm:text-sm shadow-md transition-all"
             >
               <Truck className="w-4 h-4" />
-              <span>Mark All YES as Delivered</span>
+              <span>Mark YES Orders Delivered ({orderedCount})</span>
             </button>
           </div>
         </div>
@@ -275,6 +520,7 @@ export default function DailyRegisterPage() {
         {/* Date Navigator */}
         <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={() => handleDateShift(-1)}
             className="p-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-600 transition-colors"
             title="Previous Day"
@@ -287,12 +533,13 @@ export default function DailyRegisterPage() {
             <input
               type="date"
               value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
+              onChange={(e) => tryChangeDate(e.target.value)}
               className="bg-transparent text-xs sm:text-sm font-bold text-stone-800 outline-none cursor-pointer"
             />
           </div>
 
           <button
+            type="button"
             onClick={() => handleDateShift(1)}
             className="p-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-600 transition-colors"
             title="Next Day"
@@ -301,7 +548,8 @@ export default function DailyRegisterPage() {
           </button>
 
           <button
-            onClick={() => setSelectedDate(todayDate)}
+            type="button"
+            onClick={() => tryChangeDate(todayDate)}
             className={cn(
               "px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border",
               selectedDate === todayDate
@@ -316,7 +564,8 @@ export default function DailyRegisterPage() {
         {/* Meal Selector Tabs (Lunch vs Dinner) */}
         <div className="flex items-center p-1 rounded-xl bg-stone-100 border border-stone-200 self-start md:self-auto">
           <button
-            onClick={() => setSelectedMeal("lunch")}
+            type="button"
+            onClick={() => tryChangeMeal("lunch")}
             className={cn(
               "flex items-center gap-2 px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all",
               selectedMeal === "lunch"
@@ -329,7 +578,8 @@ export default function DailyRegisterPage() {
           </button>
 
           <button
-            onClick={() => setSelectedMeal("dinner")}
+            type="button"
+            onClick={() => tryChangeMeal("dinner")}
             className={cn(
               "flex items-center gap-2 px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all",
               selectedMeal === "dinner"
@@ -343,22 +593,39 @@ export default function DailyRegisterPage() {
         </div>
       </div>
 
-      {/* Mode Switcher & Search Bar */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search customer by name (e.g. Rahul, Amit, Sneha)..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-          />
+      {/* Mode Switcher, Search & Status Filter */}
+      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search customer by name, phone, or THU ID..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+            />
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 cursor-pointer"
+          >
+            <option value="all">All Statuses ({mergedRows.length})</option>
+            <option value="yes">All Active (YES / Delivered / Extra)</option>
+            <option value="ordered">Ordered (YES) Only ({orderedCount})</option>
+            <option value="delivered">Delivered Only ({deliveredCount})</option>
+            <option value="extra">Extra Only ({extraCount})</option>
+            <option value="no">NO / Cancelled ({noVotesCount})</option>
+            <option value="pending">Pending Vote</option>
+          </select>
         </div>
 
         <div className="flex items-center gap-2 text-xs font-semibold">
           <span className="text-stone-500">Quick Mode:</span>
           <button
+            type="button"
             onClick={() => setActiveTabMode("poll")}
             className={cn(
               "px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
@@ -372,6 +639,7 @@ export default function DailyRegisterPage() {
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTabMode("delivery")}
             className={cn(
               "px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
@@ -396,103 +664,137 @@ export default function DailyRegisterPage() {
         ) : filteredRows.length === 0 ? (
           <div className="py-16 text-center text-stone-500">
             <Info className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-stone-800">No customers registered yet</p>
-            <p className="text-xs text-stone-400 mt-1">Add your customers to start tracking daily lunch & dinner orders.</p>
-            <Link
-              href="/admin/customers/new"
-              className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 bg-thuso-600 hover:bg-thuso-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
-            >
-              <PlusCircle className="w-4 h-4" />
-              <span>Add First Customer</span>
-            </Link>
+            <p className="text-sm font-semibold text-stone-800">No customers match this filter</p>
+            <p className="text-xs text-stone-400 mt-1">
+              Clear your search/filter or add new customers to track daily orders.
+            </p>
           </div>
         ) : (
           <div className="divide-y divide-stone-100">
             {/* Table Header */}
-            <div className="hidden sm:grid sm:grid-cols-12 gap-4 px-6 py-3 bg-stone-50/90 border-b border-stone-200 text-[11px] font-bold uppercase tracking-wider text-stone-500">
-              <div className="col-span-4">Customer Name</div>
-              <div className="col-span-3">Delivery Notes / Area</div>
-              <div className="col-span-5 text-center">
-                {activeTabMode === "poll" ? "Daily WhatsApp Vote" : "Handover Status"}
+            <div className="hidden md:grid md:grid-cols-12 gap-4 px-6 py-3 bg-stone-50/90 border-b border-stone-200 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+              <div className="col-span-3">Customer Name</div>
+              <div className="col-span-3">Area / Saved Status</div>
+              <div className="col-span-6 text-center">
+                {activeTabMode === "poll"
+                  ? "Mark Preference (Click Save My Marks after marking)"
+                  : "Handover Status (Fully Editable Anytime)"}
               </div>
             </div>
 
             {/* Customer Rows */}
             {filteredRows.map((row) => {
-              const status = getDeliveryStatusDetails(row.effectiveStatus);
-              const isYes =
-                row.effectiveStatus === "ordered" ||
-                row.effectiveStatus === "delivered" ||
-                row.effectiveStatus === "extra";
+              const statusInfo = getDeliveryStatusDetails(row.effectiveStatus);
+              const isOrdered = row.effectiveStatus === "ordered";
+              const isDelivered = row.effectiveStatus === "delivered";
+              const isExtra = row.effectiveStatus === "extra";
               const isNo =
-                row.effectiveStatus === "no_meal" || row.effectiveStatus === "cancelled";
+                row.effectiveStatus === "no_meal" ||
+                row.effectiveStatus === "not_taken";
+              const isCancelled = row.effectiveStatus === "cancelled";
+              const isActiveMeal = isOrdered || isDelivered || isExtra;
 
               return (
                 <div
                   key={row.customer.id}
                   className={cn(
-                    "p-4 sm:px-6 sm:py-3.5 sm:grid sm:grid-cols-12 gap-4 items-center transition-colors",
-                    isYes ? "bg-emerald-50/30" : isNo ? "bg-stone-50/50" : "bg-white"
+                    "p-4 sm:px-6 sm:py-3.5 md:grid md:grid-cols-12 gap-4 items-center transition-colors",
+                    row.isDirty
+                      ? "bg-amber-50/50 border-l-4 border-l-amber-500"
+                      : isDelivered
+                      ? "bg-emerald-50/40"
+                      : isOrdered || isExtra
+                      ? "bg-sky-50/25"
+                      : isNo || isCancelled
+                      ? "bg-stone-50/60"
+                      : "bg-white"
                   )}
                 >
                   {/* Customer Info */}
-                  <div className="sm:col-span-4 flex items-center justify-between sm:justify-start gap-3">
+                  <div className="md:col-span-3 flex items-center justify-between md:justify-start gap-3">
                     <div>
-                      <div className="font-extrabold text-stone-900 text-sm">
-                        {row.customer.name}
+                      <div className="font-extrabold text-stone-900 text-sm flex items-center gap-1.5">
+                        <span>{row.customer.name}</span>
+                        {row.isDirty && (
+                          <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 uppercase">
+                            Unsaved
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-stone-400 font-medium flex items-center gap-1.5 mt-0.5">
                         <span>{row.customer.customer_number}</span>
                         <span>•</span>
-                        <span>Rate: {formatCurrency(row.effectivePrice || 60)}</span>
+                        <span>{formatCurrency(row.effectivePrice || 60)}</span>
                       </div>
                     </div>
 
-                    {/* Mobile Badge */}
+                    {/* Mobile Status Badge */}
                     <span
                       className={cn(
-                        "sm:hidden px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border",
-                        status.color
+                        "md:hidden px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border whitespace-nowrap",
+                        statusInfo.color
                       )}
                     >
-                      {status.shortLabel}
+                      {statusInfo.shortLabel}
                     </span>
                   </div>
 
-                  {/* Delivery Notes & Address */}
-                  <div className="sm:col-span-3 text-xs text-stone-500 mt-2 sm:mt-0 truncate">
-                    <div className="truncate">{row.customer.address}</div>
+                  {/* Delivery Notes, Address & Current Saved Status */}
+                  <div className="md:col-span-3 text-xs text-stone-500 mt-2 md:mt-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={cn(
+                          "hidden md:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border",
+                          statusInfo.color
+                        )}
+                      >
+                        {statusInfo.label}
+                      </span>
+                    </div>
+                    <div className="truncate text-[11px] text-stone-500">
+                      {row.customer.address}
+                    </div>
                     {row.customer.delivery_notes && (
-                      <div className="text-[11px] text-amber-800 font-medium truncate mt-0.5">
+                      <div className="text-[11px] text-amber-800 font-medium truncate">
                         📌 {row.customer.delivery_notes}
                       </div>
                     )}
                   </div>
 
-                  {/* Action Controls */}
-                  <div className="sm:col-span-5 flex items-center justify-end sm:justify-center gap-2 mt-3 sm:mt-0">
+                  {/* Editable Action Controls + Quantity Stepper */}
+                  <div className="md:col-span-6 flex flex-wrap items-center justify-end md:justify-center gap-1.5 mt-3 md:mt-0">
                     {activeTabMode === "poll" ? (
-                      /* FAST YES / NO TOGGLE MODE */
-                      <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                        {/* YES Button */}
+                      <>
+                        {/* YES (Order Placed — NOT automatically Delivered) */}
                         <button
-                          onClick={() => handleUpdateStatus(row.customer.id, "ordered", 1, "Voted YES in WhatsApp")}
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(
+                              row.customer.id,
+                              "ordered",
+                              Math.max(1, row.quantity || 1)
+                            )
+                          }
                           className={cn(
-                            "flex-1 sm:flex-initial px-4 py-2 sm:py-1.5 rounded-xl text-xs font-extrabold transition-all border flex items-center justify-center gap-1.5",
-                            isYes
+                            "px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all border flex items-center gap-1",
+                            isOrdered
                               ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                              : "bg-white border-stone-200 text-stone-600 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
+                              : "bg-white border-stone-200 text-stone-700 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
                           )}
+                          title="Mark as YES (Order Placed)"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>YES (Order)</span>
                         </button>
 
-                        {/* NO Button */}
+                        {/* NO */}
                         <button
-                          onClick={() => handleUpdateStatus(row.customer.id, "no_meal", 0, "Voted NO")}
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(row.customer.id, "no_meal", 0)
+                          }
                           className={cn(
-                            "flex-1 sm:flex-initial px-4 py-2 sm:py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1.5",
+                            "px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1",
                             isNo
                               ? "bg-stone-700 text-white border-stone-700 shadow-sm"
                               : "bg-white border-stone-200 text-stone-500 hover:border-stone-400 hover:bg-stone-100 hover:text-stone-800"
@@ -502,29 +804,42 @@ export default function DailyRegisterPage() {
                           <span>NO</span>
                         </button>
 
-                        {/* Extra (+1) Button */}
+                        {/* +Extra */}
                         <button
-                          onClick={() => handleUpdateStatus(row.customer.id, "extra", 2, "Extra guest tiffin requested")}
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(
+                              row.customer.id,
+                              "extra",
+                              isExtra ? row.quantity : Math.max(2, row.quantity || 2)
+                            )
+                          }
                           className={cn(
-                            "px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1",
-                            row.effectiveStatus === "extra"
+                            "px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1",
+                            isExtra
                               ? "bg-sky-600 text-white border-sky-600 shadow-sm"
                               : "bg-white border-stone-200 text-sky-700 hover:border-sky-500 hover:bg-sky-50"
                           )}
-                          title="Add Extra Tiffin"
                         >
                           <PlusCircle className="w-3.5 h-3.5" />
                           <span>+Extra</span>
                         </button>
-                      </div>
+                      </>
                     ) : (
-                      /* DELIVERY HANDOVER MODE */
-                      <div className="flex items-center gap-1.5 w-full sm:w-auto">
+                      <>
+                        {/* DELIVERY HANDOVER MODE — ALL OPTIONS EDITABLE */}
                         <button
-                          onClick={() => handleUpdateStatus(row.customer.id, "delivered", 1)}
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(
+                              row.customer.id,
+                              "delivered",
+                              Math.max(1, row.quantity || 1)
+                            )
+                          }
                           className={cn(
-                            "flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-bold transition-all border",
-                            row.effectiveStatus === "delivered"
+                            "px-3 py-1.5 rounded-xl text-xs font-bold transition-all border",
+                            isDelivered
                               ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                               : "bg-white border-stone-200 text-stone-700 hover:bg-emerald-50 hover:border-emerald-500"
                           )}
@@ -533,25 +848,106 @@ export default function DailyRegisterPage() {
                         </button>
 
                         <button
-                          onClick={() => handleUpdateStatus(row.customer.id, "cancelled", 0)}
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(
+                              row.customer.id,
+                              "ordered",
+                              Math.max(1, row.quantity || 1)
+                            )
+                          }
                           className={cn(
-                            "flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border",
-                            row.effectiveStatus === "cancelled"
+                            "px-3 py-1.5 rounded-xl text-xs font-bold transition-all border",
+                            isOrdered
+                              ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                              : "bg-white border-stone-200 text-stone-700 hover:bg-blue-50 hover:border-blue-500"
+                          )}
+                          title="Revert or mark as YES (Ordered)"
+                        >
+                          YES (Order)
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(row.customer.id, "no_meal", 0)
+                          }
+                          className={cn(
+                            "px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border",
+                            isNo
+                              ? "bg-stone-700 text-white border-stone-700 shadow-sm"
+                              : "bg-white border-stone-200 text-stone-600 hover:bg-stone-100"
+                          )}
+                        >
+                          NO
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(row.customer.id, "cancelled", 0)
+                          }
+                          className={cn(
+                            "px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border",
+                            isCancelled
                               ? "bg-rose-600 text-white border-rose-600 shadow-sm"
                               : "bg-white border-stone-200 text-stone-600 hover:bg-rose-50 hover:border-rose-500"
                           )}
                         >
                           Cancelled
                         </button>
+                      </>
+                    )}
 
+                    {/* Quantity Stepper when active */}
+                    {isActiveMeal && (
+                      <div className="inline-flex items-center rounded-xl border border-stone-200 bg-white overflow-hidden">
                         <button
-                          onClick={() => handleUpdateStatus(row.customer.id, "pending", 1)}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-medium border border-stone-200 bg-white hover:bg-stone-50 text-stone-500"
-                          title="Reset to Pending"
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(
+                              row.customer.id,
+                              row.effectiveStatus,
+                              Math.max(1, (row.quantity || 1) - 1)
+                            )
+                          }
+                          className="px-1.5 py-1.5 text-stone-500 hover:bg-stone-100"
+                          title="Decrease quantity"
                         >
-                          Reset
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="px-2 text-xs font-extrabold font-mono text-stone-800">
+                          {row.quantity || 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleStageMark(
+                              row.customer.id,
+                              row.effectiveStatus,
+                              (row.quantity || 1) + 1
+                            )
+                          }
+                          className="px-1.5 py-1.5 text-stone-500 hover:bg-stone-100"
+                          title="Increase quantity"
+                        >
+                          <Plus className="w-3 h-3" />
                         </button>
                       </div>
+                    )}
+
+                    {/* Reset to Pending anytime */}
+                    {row.effectiveStatus !== "pending" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleStageMark(row.customer.id, "pending", 0)
+                        }
+                        className="p-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-400 hover:text-stone-700"
+                        title="Reset back to Pending"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -560,6 +956,41 @@ export default function DailyRegisterPage() {
           </div>
         )}
       </div>
+
+      {/* Floating Bottom Save Bar when there are unsaved changes */}
+      {dirtyCount > 0 && (
+        <div className="fixed bottom-4 left-4 right-4 md:left-64 z-40">
+          <div className="max-w-4xl mx-auto bg-[#181c24] text-white rounded-2xl px-4 sm:px-6 py-3.5 shadow-2xl border border-stone-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              <span>
+                <strong className="text-[#e5a93c]">{dirtyCount} unsaved change(s)</strong> for{" "}
+                <strong>{formatDate(selectedDate)}</strong> ({selectedMeal.toUpperCase()}). Save to update Delivery Logs.
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 self-end sm:self-auto">
+              <button
+                type="button"
+                onClick={handleDiscardMarks}
+                disabled={saving}
+                className="px-3.5 py-2 rounded-xl border border-stone-600 text-xs font-semibold text-stone-300 hover:bg-stone-800 transition-colors"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveMarks}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-extrabold text-xs shadow-md transition-all"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{saving ? "Saving..." : `Save My Marks (${dirtyCount})`}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

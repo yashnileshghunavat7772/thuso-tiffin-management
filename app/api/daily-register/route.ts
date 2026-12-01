@@ -3,6 +3,7 @@ import {
   getDailyRegister,
   updateDeliveryRecord,
   bulkUpdateDeliveries,
+  saveDailyMarks,
 } from "@/lib/data/store";
 import { MealType, DeliveryStatus } from "@/types";
 import { getTodayDateIST } from "@/lib/utils";
@@ -27,6 +28,17 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { action } = body;
+
+    if (action === "save_marks") {
+      const { dateStr, mealType, marks, updatedBy } = body;
+      const result = await saveDailyMarks({
+        dateStr,
+        mealType,
+        marks: Array.isArray(marks) ? marks : [],
+        updatedBy: updatedBy || "admin",
+      });
+      return NextResponse.json({ success: true, savedCount: result.savedCount });
+    }
 
     if (action === "bulk") {
       const { dateStr, mealType, customerIds, status, updatedBy } = body;
