@@ -34,14 +34,14 @@ export default function RazorpayCheckoutButton({
   onSuccess,
   onError,
 }: RazorpayCheckoutButtonProps) {
-  // If online payments are currently disabled, hide the checkout button
-  if (!IS_PAY_NOW_ENABLED) {
-    return null;
-  }
-
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [paidSuccess, setPaidSuccess] = useState(false);
+
+  // If online payments are disabled, hide checkout button cleanly
+  if (!IS_PAY_NOW_ENABLED) {
+    return null;
+  }
 
   const loadRazorpayScript = (): Promise<boolean> => {
     return new Promise((resolve) => {
@@ -205,7 +205,7 @@ export default function RazorpayCheckoutButton({
   }
 
   return (
-    <div className="inline-flex flex-col items-start gap-1">
+    <div className={cn("inline-flex flex-col items-start gap-1", className?.includes("w-full") && "w-full")}>
       <button
         type="button"
         disabled={disabled || loading || amount <= 0}

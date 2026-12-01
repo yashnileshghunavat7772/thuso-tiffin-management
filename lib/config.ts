@@ -1,9 +1,8 @@
 /**
  * Application Global Configuration & Feature Toggles
  *
- * To re-activate the "Pay Now" online payment checkout feature across the entire website:
- * 1. Change IS_PAY_NOW_ENABLED to true below, OR
- * 2. Set NEXT_PUBLIC_ENABLE_PAY_NOW=true in .env / Vercel Environment Variables.
+ * Online "Pay Now" Razorpay checkout is ACTIVE across the website.
+ * Set NEXT_PUBLIC_ENABLE_PAY_NOW=false in .env / Vercel to pause it again.
  */
 export const IS_PAY_NOW_ENABLED: boolean =
-  process.env.NEXT_PUBLIC_ENABLE_PAY_NOW === "true" ? true : false;
+  process.env.NEXT_PUBLIC_ENABLE_PAY_NOW === "false" ? false : true;

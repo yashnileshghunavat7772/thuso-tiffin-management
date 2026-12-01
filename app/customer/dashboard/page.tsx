@@ -40,6 +40,7 @@ import {
   cn,
 } from "@/lib/utils";
 import { IS_PAY_NOW_ENABLED } from "@/lib/config";
+import RazorpayCheckoutButton from "@/components/RazorpayCheckoutButton";
 
 export default function CustomerDashboardPage() {
   const searchParams = useSearchParams();
@@ -416,9 +417,14 @@ export default function CustomerDashboardPage() {
           <div className="lg:hidden">
             <BillingCard
               customerId={customerId}
+              customer={customer}
               activeInvoice={activeInvoice}
               totalOutstanding={totalOutstanding}
-              onOpenPayModal={() => setPayModalOpen(true)}
+              onPaymentSuccess={() => {
+                showToast("Payment verified & successful!");
+                fetchCustomerData(true);
+              }}
+              onPaymentError={(msg) => showToast(msg)}
             />
           </div>
 
@@ -669,9 +675,14 @@ export default function CustomerDashboardPage() {
           <div className="hidden lg:block">
             <BillingCard
               customerId={customerId}
+              customer={customer}
               activeInvoice={activeInvoice}
               totalOutstanding={totalOutstanding}
-              onOpenPayModal={() => setPayModalOpen(true)}
+              onPaymentSuccess={() => {
+                showToast("Payment verified & successful!");
+                fetchCustomerData(true);
+              }}
+              onPaymentError={(msg) => showToast(msg)}
             />
           </div>
 
@@ -1099,14 +1110,18 @@ export default function CustomerDashboardPage() {
 
 function BillingCard({
   customerId,
+  customer,
   activeInvoice,
   totalOutstanding,
-  onOpenPayModal,
+  onPaymentSuccess,
+  onPaymentError,
 }: {
   customerId: string;
+  customer: Customer | null;
   activeInvoice?: Invoice;
   totalOutstanding: number;
-  onOpenPayModal: () => void;
+  onPaymentSuccess: () => void;
+  onPaymentError: (msg: string) => void;
 }) {
   const hasDues = activeInvoice && activeInvoice.balance_due > 0;
 
@@ -1168,20 +1183,20 @@ function BillingCard({
 
       {/* Pay Now CTA (Gated by IS_PAY_NOW_ENABLED toggle) */}
       <div className="mt-4">
-        {IS_PAY_NOW_ENABLED && hasDues ? (
-          <button
-            type="button"
-            onClick={onOpenPayModal}
-            className="w-full bg-gradient-to-r from-[#ea580c] to-amber-500 hover:from-[#c2410c] hover:to-amber-600 active:scale-[0.99] transition text-white font-bold py-3 px-4 rounded-xl shadow-[0_8px_24px_-4px_rgba(234,88,12,0.22)] flex items-center justify-between text-sm"
-          >
-            <span className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-amber-200" />
-              <span>Pay Now • {formatCurrency(activeInvoice.balance_due)}</span>
-            </span>
-            <span className="text-xs font-semibold bg-white/20 backdrop-blur-md px-2 py-0.5 rounded-md flex items-center gap-1">
-              UPI / Card →
-            </span>
-          </button>
+        {IS_PAY_NOW_ENABLED && hasDues && activeInvoice ? (
+          <RazorpayCheckoutButton
+            amount={activeInvoice.balance_due}
+            invoiceId={activeInvoice.id}
+            invoiceNumber={activeInvoice.invoice_number}
+            customerId={customerId}
+            customerName={customer?.name}
+            customerPhone={customer?.phone}
+            customerEmail={customer?.email}
+            buttonText={`Pay Now • ${formatCurrency(activeInvoice.balance_due)}`}
+            className="w-full bg-gradient-to-r from-[#ea580c] to-amber-500 hover:from-[#c2410c] hover:to-amber-600 text-white font-bold py-3 px-4 rounded-xl shadow-[0_8px_24px_-4px_rgba(234,88,12,0.22)] text-sm"
+            onSuccess={onPaymentSuccess}
+            onError={onPaymentError}
+          />
         ) : (
           <Link
             href={`/customer/bills?customer=${customerId}`}
