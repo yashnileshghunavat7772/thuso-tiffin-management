@@ -168,8 +168,8 @@ export default function AdminLayout({
             </button>
 
             <Link href="/admin/dashboard" className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-slate-900 flex items-center justify-center text-amber-500 font-bold text-xs ring-2 ring-amber-500/20 shadow-xs">
-                Th
+              <div className="bg-black border border-stone-800 rounded-xl p-1 flex items-center justify-center shadow-xs shrink-0">
+                <img src="/logo.png" alt="Thuso" className="h-7 w-auto object-contain" />
               </div>
               <div>
                 <div className="flex items-center gap-1.5 leading-none">

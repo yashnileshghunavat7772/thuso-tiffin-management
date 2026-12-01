@@ -374,9 +374,18 @@ export default function CustomerDashboardPage() {
             <div className="absolute top-0 right-4 w-28 h-28 bg-amber-400/10 rounded-full blur-2xl pointer-events-none" />
 
             <div className="relative z-10">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/10 text-amber-300 text-xs font-semibold mb-3">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{formatTodayLabelIST("long")}</span>
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/10 text-amber-300 text-xs font-semibold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{formatTodayLabelIST("long")}</span>
+                </div>
+                <div className="bg-black/80 border border-amber-500/30 rounded-xl p-1.5 shadow-sm shrink-0">
+                  <img
+                    src="/logo.png"
+                    alt="Thuso"
+                    className="h-7 sm:h-9 w-auto object-contain"
+                  />
+                </div>
               </div>
 
               <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight text-white leading-snug">

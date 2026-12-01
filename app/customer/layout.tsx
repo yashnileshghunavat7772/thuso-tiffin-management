@@ -180,8 +180,12 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
             href={`/customer/dashboard${custQuery}`}
             className="flex items-center gap-2.5 shrink-0"
           >
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-[#c2410c] to-amber-500 flex items-center justify-center text-white shadow-sm font-black text-sm tracking-wider">
-              TK
+            <div className="bg-black border border-stone-800 rounded-xl p-1 sm:p-1.5 shadow-sm flex items-center justify-center shrink-0">
+              <img
+                src="/logo.png"
+                alt="Thuso - Rakhi's Kitchen"
+                className="h-8 sm:h-9 w-auto object-contain"
+              />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
