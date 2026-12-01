@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getRazorpayClient } from "@/lib/razorpay";
+import { getRazorpayClient, getRazorpayCredentials } from "@/lib/razorpay";
 import { IS_PAY_NOW_ENABLED } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
@@ -12,20 +12,7 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
-    const keyId =
-      process.env.RAZORPAY_KEY_ID ||
-      process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
-      "rzp_live_U6S4z2uZYbTzDP";
-    const keySecret =
-      process.env.RAZORPAY_KEY_SECRET ||
-      "H2HqCagdRp8ozPHXlK1eGJHJ";
-
-    if (!keyId || !keySecret) {
-      return NextResponse.json(
-        { error: "Authentication failed: Razorpay API keys not configured in environment" },
-        { status: 401 }
-      );
-    }
+    const { keyId } = getRazorpayCredentials();
 
     const body = await request.json().catch(() => ({}));
     const { amount, currency = "INR", receipt, notes } = body;

@@ -117,7 +117,7 @@ export default function CustomerDashboardPage() {
     }).format(d);
   }, [todayStr]);
 
-  const fetchCustomerData = async (silent = false) => {
+  const fetchCustomerData = async (silent = false, refreshInvoices = !silent) => {
     if (!customerId) {
       setLoading(false);
       return;
@@ -134,9 +134,9 @@ export default function CustomerDashboardPage() {
         fetch(`/api/customers/${customerId}?calendar=true&year=${currentYear}&month=${currentMonth}`, {
           cache: "no-store",
         }),
-        silent
-          ? Promise.resolve(null)
-          : fetch(`/api/invoices?customerId=${customerId}`, { cache: "no-store" }),
+        refreshInvoices
+          ? fetch(`/api/invoices?customerId=${customerId}`, { cache: "no-store" })
+          : Promise.resolve(null),
       ]);
 
       if (custRes.ok) {
@@ -421,8 +421,8 @@ export default function CustomerDashboardPage() {
               activeInvoice={activeInvoice}
               totalOutstanding={totalOutstanding}
               onPaymentSuccess={() => {
-                showToast("Payment verified & successful!");
-                fetchCustomerData(true);
+                showToast("Payment verified & marked Paid!");
+                fetchCustomerData(true, true);
               }}
               onPaymentError={(msg) => showToast(msg)}
             />
@@ -679,8 +679,8 @@ export default function CustomerDashboardPage() {
               activeInvoice={activeInvoice}
               totalOutstanding={totalOutstanding}
               onPaymentSuccess={() => {
-                showToast("Payment verified & successful!");
-                fetchCustomerData(true);
+                showToast("Payment verified & marked Paid!");
+                fetchCustomerData(true, true);
               }}
               onPaymentError={(msg) => showToast(msg)}
             />
@@ -1166,9 +1166,15 @@ function BillingCard({
           </div>
 
           <div className="text-right">
-            <span className="text-[10px] text-amber-800 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200 inline-block">
-              Due by {formatDate(activeInvoice.due_date)}
-            </span>
+            {hasDues ? (
+              <span className="text-[10px] text-amber-800 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200 inline-block">
+                Due by {formatDate(activeInvoice.due_date)}
+              </span>
+            ) : (
+              <span className="text-[10px] text-emerald-800 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 inline-block">
+                Paid in Full
+              </span>
+            )}
             <p className="text-[11px] text-slate-400 mt-1">
               Total: {formatCurrency(activeInvoice.total_amount)} • Paid: {formatCurrency(activeInvoice.paid_amount)}
             </p>

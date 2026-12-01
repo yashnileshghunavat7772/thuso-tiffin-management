@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyRazorpaySignature } from "@/lib/razorpay";
-import { recordPayment } from "@/lib/data/store";
+import { getInvoiceById, recordPayment } from "@/lib/data/store";
 
 export const dynamic = "force-dynamic";
 
@@ -44,27 +44,34 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Signature matches! Record payment in database if customer/invoice provided
-    let recordedPayment = null;
-    if (customer_id && amount) {
-      try {
-        recordedPayment = await recordPayment({
-          customerId: customer_id,
-          invoiceId: invoice_id || undefined,
-          amount: Number(amount),
-          paymentMethod: "razorpay",
-          transactionId: razorpay_payment_id,
-          notes: `Razorpay Online Payment (Order ID: ${razorpay_order_id})`,
-        });
-      } catch (dbErr: any) {
-        console.error("Payment verified, but recording in store failed:", dbErr);
+    // Resolve customer & amount from invoice if omitted so the invoice is always marked paid
+    let resolvedCustomerId = customer_id;
+    let resolvedAmount = Number(amount || 0);
+    if (invoice_id && (!resolvedCustomerId || !resolvedAmount)) {
+      const inv = await getInvoiceById(invoice_id);
+      if (inv) {
+        resolvedCustomerId = resolvedCustomerId || inv.customer_id;
+        resolvedAmount = resolvedAmount || Number(inv.balance_due || inv.total_amount || 0);
       }
+    }
+
+    // Signature matches! Record payment and mark invoice paid
+    let recordedPayment = null;
+    if (resolvedCustomerId && resolvedAmount > 0) {
+      recordedPayment = await recordPayment({
+        customerId: resolvedCustomerId,
+        invoiceId: invoice_id || undefined,
+        amount: resolvedAmount,
+        paymentMethod: "razorpay",
+        transactionId: razorpay_payment_id,
+        notes: `Razorpay Online Payment (Order ID: ${razorpay_order_id})`,
+      });
     }
 
     return NextResponse.json(
       {
         success: true,
-        message: "Payment verified successfully",
+        message: "Payment verified and invoice marked paid",
         payment_id: razorpay_payment_id,
         order_id: razorpay_order_id,
         payment: recordedPayment,

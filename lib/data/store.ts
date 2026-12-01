@@ -1953,6 +1953,21 @@ export async function recordPayment(params: {
 
   const supabase = getActiveSupabase();
   if (supabase) {
+    // Idempotency: avoid duplicate recording for the same gateway transaction ID
+    if (params.transactionId) {
+      const { data: existingPayment } = await supabase
+        .from("payments")
+        .select("*")
+        .eq("transaction_id", params.transactionId)
+        .eq("status", "completed")
+        .maybeSingle();
+
+      if (existingPayment) {
+        const customer = await getCustomerById(params.customerId);
+        return { ...existingPayment, customer } as Payment;
+      }
+    }
+
     const { data, error } = await supabase.from("payments").insert(paymentRow).select().single();
     if (error) {
       console.error("Supabase error in recordPayment:", error);
@@ -1961,19 +1976,24 @@ export async function recordPayment(params: {
 
     // Update invoice balance and status if linked to invoice
     if (validInvoiceId) {
-      const { data: inv } = await supabase
+      const { data: inv, error: invFetchErr } = await supabase
         .from("invoices")
         .select("*")
         .eq("id", validInvoiceId)
         .maybeSingle();
 
+      if (invFetchErr) {
+        throw new Error(`Payment saved, but failed to load invoice: ${invFetchErr.message}`);
+      }
+
       if (inv) {
-        const newPaid = Number(inv.paid_amount || 0) + Number(params.amount);
-        const newBalance = Math.max(0, Number(inv.total_amount) - newPaid);
+        const newPaid = Math.round((Number(inv.paid_amount || 0) + Number(params.amount)) * 100) / 100;
+        const rawBalance = Number(inv.total_amount) - newPaid;
+        const newBalance = rawBalance <= 0.01 ? 0 : Math.round(rawBalance * 100) / 100;
         const newStatus =
           newBalance === 0 ? "paid" : newPaid > 0 ? "partially_paid" : inv.status;
 
-        await supabase
+        const { error: invUpdateErr } = await supabase
           .from("invoices")
           .update({
             paid_amount: newPaid,
@@ -1982,6 +2002,10 @@ export async function recordPayment(params: {
             updated_at: now,
           })
           .eq("id", validInvoiceId);
+
+        if (invUpdateErr) {
+          throw new Error(`Payment saved, but failed to mark invoice paid: ${invUpdateErr.message}`);
+        }
       }
     }
 
@@ -1993,11 +2017,19 @@ export async function recordPayment(params: {
     });
 
     const customer = await getCustomerById(params.customerId);
-    return { ...paymentRow, customer } as Payment;
+    return { ...data, customer } as Payment;
   }
 
   // Local fallback
   const store = loadLocalStore();
+  if (params.transactionId) {
+    const existingLocal = store.payments.find(
+      (p) => p.transaction_id === params.transactionId && p.status === "completed"
+    );
+    if (existingLocal) {
+      return { ...existingLocal, customer: store.customers.find((c) => c.id === params.customerId) };
+    }
+  }
   const payment: Payment = {
     id: paymentId,
     customer_id: params.customerId,
@@ -2017,8 +2049,9 @@ export async function recordPayment(params: {
     const invIndex = store.invoices.findIndex((inv) => inv.id === params.invoiceId);
     if (invIndex >= 0) {
       const inv = store.invoices[invIndex];
-      const newPaid = inv.paid_amount + params.amount;
-      const newBalance = Math.max(0, inv.total_amount - newPaid);
+      const newPaid = Math.round((inv.paid_amount + params.amount) * 100) / 100;
+      const rawBalance = inv.total_amount - newPaid;
+      const newBalance = rawBalance <= 0.01 ? 0 : Math.round(rawBalance * 100) / 100;
       store.invoices[invIndex] = {
         ...inv,
         paid_amount: newPaid,
