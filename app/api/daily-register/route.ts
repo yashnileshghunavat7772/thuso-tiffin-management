@@ -9,6 +9,8 @@ import { MealType, DeliveryStatus } from "@/types";
 import { getTodayDateIST } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,7 +19,11 @@ export async function GET(request: NextRequest) {
     const meal = (searchParams.get("meal") as MealType) || "lunch";
 
     const data = await getDailyRegister(date, meal);
-    return NextResponse.json(data);
+    return NextResponse.json(data, {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+      },
+    });
   } catch (error: any) {
     console.error("GET /api/daily-register error:", error);
     return NextResponse.json({ error: error.message || "Failed to fetch daily register" }, { status: 500 });

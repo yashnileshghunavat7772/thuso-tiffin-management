@@ -1227,6 +1227,10 @@ export async function getDeliveryLogs(params: {
     }
 
     return Array.from(combinedMap.values()).sort((a, b) => {
+      // Show marked/active records before pending records so actual deliveries are immediately visible
+      const aPending = a.status === "pending" ? 1 : 0;
+      const bPending = b.status === "pending" ? 1 : 0;
+      if (aPending !== bPending) return aPending - bPending;
       const nameCmp = a.customer.name.localeCompare(b.customer.name);
       if (nameCmp !== 0) return nameCmp;
       return a.meal_type.localeCompare(b.meal_type);
