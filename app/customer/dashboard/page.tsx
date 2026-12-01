@@ -32,6 +32,8 @@ import {
   formatDate,
   getDeliveryStatusDetails,
   getInvoiceStatusDetails,
+  getTodayDateIST,
+  formatTodayLabelIST,
   cn,
 } from "@/lib/utils";
 import { IS_PAY_NOW_ENABLED } from "@/lib/config";
@@ -106,7 +108,7 @@ export default function CustomerDashboardPage() {
         setCalendarSummary(data.calendar?.summary);
 
         // Find today's record
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = getTodayDateIST();
         const today =
           data.calendar?.days?.find((d: any) => d.date === todayStr) ||
           data.calendar?.days?.[data.calendar.days.length - 1];
@@ -147,7 +149,7 @@ export default function CustomerDashboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerId: customer.id,
-          dateStr: "2026-11-29",
+          dateStr: getTodayDateIST(),
           mealType,
           status: newStatus,
           quantity: vote === "yes" ? 1 : 0,
@@ -244,7 +246,7 @@ export default function CustomerDashboardPage() {
         <div className="relative z-10 space-y-2">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold border border-amber-500/30">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Today: Sunday, 29 Nov 2026</span>
+            <span>Today: {formatTodayLabelIST("long")}</span>
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
@@ -269,7 +271,7 @@ export default function CustomerDashboardPage() {
             <h2 className="text-base font-bold text-stone-900">Today’s Meal Decisions & Delivery</h2>
             <p className="text-xs text-stone-500">Synced with your daily WhatsApp group vote</p>
           </div>
-          <span className="text-[11px] text-stone-500 font-medium">29 Nov 2026</span>
+          <span className="text-[11px] text-stone-500 font-medium">{formatDate(getTodayDateIST())}</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

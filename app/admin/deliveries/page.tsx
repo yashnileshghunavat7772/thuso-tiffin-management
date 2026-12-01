@@ -3,9 +3,10 @@
 import { useState, useEffect } from "react";
 import { Truck, Calendar, Search, Filter, Phone, CheckCircle2, RefreshCw } from "lucide-react";
 import { DeliveryRecord, Customer } from "@/types";
-import { formatDate, formatCurrency, getDeliveryStatusDetails, cn } from "@/lib/utils";
+import { formatDate, formatCurrency, getDeliveryStatusDetails, getTodayDateIST, cn } from "@/lib/utils";
 
 export default function DeliveriesPage() {
+  const todayDate = getTodayDateIST();
   const [filterMeal, setFilterMeal] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
   const [search, setSearch] = useState("");
@@ -16,7 +17,7 @@ export default function DeliveriesPage() {
     setLoading(true);
     try {
       // Fetch via register or data
-      const res = await fetch("/api/daily-register?date=2026-11-29&meal=lunch");
+      const res = await fetch(`/api/daily-register?date=${todayDate}&meal=lunch`);
       if (res.ok) {
         const data = await res.json();
         setHistory(data.rows || []);
@@ -86,7 +87,7 @@ export default function DeliveriesPage() {
                 const status = getDeliveryStatusDetails(row.effectiveStatus);
                 return (
                   <tr key={row.customer.id} className="hover:bg-stone-50/60">
-                    <td className="py-3.5 px-4 font-medium text-stone-600">29 Nov 2026</td>
+                    <td className="py-3.5 px-4 font-medium text-stone-600">{formatDate(todayDate)}</td>
                     <td className="py-3.5 px-4">
                       <div className="font-bold text-stone-900">{row.customer.name}</div>
                       <div className="text-[11px] text-stone-400">{row.customer.phone}</div>

@@ -6,6 +6,7 @@ import {
   getSubscriptionByCustomerId,
   getCustomerCalendar,
 } from "@/lib/data/store";
+import { getTodayDateIST } from "@/lib/utils";
 
 export async function GET(
   request: NextRequest,
@@ -24,8 +25,9 @@ export async function GET(
     let calendarData = null;
 
     if (includeCalendar) {
-      const year = parseInt(searchParams.get("year") || "2026", 10);
-      const month = parseInt(searchParams.get("month") || "11", 10);
+      const todayParts = getTodayDateIST().split("-");
+      const year = parseInt(searchParams.get("year") || todayParts[0], 10);
+      const month = parseInt(searchParams.get("month") || todayParts[1], 10);
       calendarData = await getCustomerCalendar(params.id, year, month);
     }
 

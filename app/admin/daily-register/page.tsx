@@ -29,10 +29,18 @@ import {
   Sparkles,
 } from "lucide-react";
 import { MealType, DeliveryStatus, DailyRegisterRow } from "@/types";
-import { getDeliveryStatusDetails, getTodayDateIST, formatDate, formatCurrency, cn } from "@/lib/utils";
+import {
+  getDeliveryStatusDetails,
+  getTodayDateIST,
+  formatShortDateIST,
+  formatDate,
+  formatCurrency,
+  cn,
+} from "@/lib/utils";
 
 export default function DailyRegisterPage() {
-  const [selectedDate, setSelectedDate] = useState<string>("2026-11-29");
+  const todayDate = getTodayDateIST();
+  const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   const [selectedMeal, setSelectedMeal] = useState<MealType>("lunch");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [activeTabMode, setActiveTabMode] = useState<"poll" | "delivery">("poll");
@@ -174,8 +182,8 @@ export default function DailyRegisterPage() {
 
   // Date step helper
   const handleDateShift = (days: number) => {
-    const cur = new Date(selectedDate);
-    cur.setDate(cur.getDate() + days);
+    const cur = new Date(`${selectedDate}T00:00:00Z`);
+    cur.setUTCDate(cur.getUTCDate() + days);
     const nextDate = cur.toISOString().slice(0, 10);
     setSelectedDate(nextDate);
   };
@@ -293,15 +301,15 @@ export default function DailyRegisterPage() {
           </button>
 
           <button
-            onClick={() => setSelectedDate("2026-11-29")}
+            onClick={() => setSelectedDate(todayDate)}
             className={cn(
               "px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border",
-              selectedDate === "2026-11-29"
+              selectedDate === todayDate
                 ? "bg-thuso-600 text-white border-thuso-600"
                 : "border-stone-200 bg-white hover:bg-stone-50 text-stone-700"
             )}
           >
-            Today (29 Nov)
+            Today ({formatShortDateIST(todayDate)})
           </button>
         </div>
 

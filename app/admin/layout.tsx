@@ -23,7 +23,7 @@ import {
   Sparkles,
   LogOut,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, formatTodayLabelIST } from "@/lib/utils";
 
 const NAV_ITEMS = [
   {
@@ -221,7 +221,7 @@ export default function AdminLayout({
         <div className="px-4 py-3 bg-white/5 border-b border-white/10 flex items-center justify-between text-xs text-stone-300">
           <div className="flex items-center gap-1.5">
             <CalendarDays className="w-3.5 h-3.5 text-amber-400" />
-            <span className="font-medium">Sun, 29 Nov 2026</span>
+            <span className="font-medium">{formatTodayLabelIST("short")}</span>
           </div>
           <span className="text-[10px] font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30">
             LIVE POLL

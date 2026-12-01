@@ -19,7 +19,7 @@ import {
   MapPin,
   X,
 } from "lucide-react";
-import { formatCurrency, formatDate, getDeliveryStatusDetails, cn } from "@/lib/utils";
+import { formatCurrency, formatDate, getDeliveryStatusDetails, getTodayDateIST, cn } from "@/lib/utils";
 
 export default function CustomerCalendarPage() {
   const searchParams = useSearchParams();
@@ -209,9 +209,10 @@ export default function CustomerCalendarPage() {
 
               {/* Month Day Cells */}
               {calendarData?.days?.map((day: any) => {
+                const todayStr = getTodayDateIST();
                 const isSelected = selectedDayDetail?.date === day.date;
-                const isToday = day.date === "2026-11-29";
-                const isFuture = day.day > 29 && month === 11 && year === 2026;
+                const isToday = day.date === todayStr;
+                const isFuture = day.date > todayStr;
 
                 return (
                   <button

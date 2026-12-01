@@ -55,6 +55,29 @@ export function getTodayDateIST(): string {
   return formatter.format(now); // returns "YYYY-MM-DD"
 }
 
+export function formatShortDateIST(dateStr: string): string {
+  if (!dateStr) return "";
+  const date = new Date(`${dateStr}T00:00:00+05:30`);
+  if (isNaN(date.getTime())) return dateStr;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
+export function formatTodayLabelIST(weekdayStyle: "short" | "long" = "short"): string {
+  const todayStr = getTodayDateIST();
+  const date = new Date(`${todayStr}T00:00:00+05:30`);
+  return new Intl.DateTimeFormat("en-IN", {
+    weekday: weekdayStyle,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
 export function getDeliveryStatusDetails(status: DeliveryStatus) {
   switch (status) {
     case "delivered":
