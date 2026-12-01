@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   X,
   MessageSquare,
@@ -44,13 +44,19 @@ export default function WhatsAppShareModal({
   settings,
   onNotify,
 }: WhatsAppShareModalProps) {
-  if (!isOpen || !invoice) return null;
-
   const [mode, setMode] = useState<"text" | "pdf">(initialMode);
   const [customPhone, setCustomPhone] = useState("");
   const [sharingPdf, setSharingPdf] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+    }
+  }, [initialMode, isOpen]);
+
+  if (!isOpen || !invoice) return null;
 
   const customerName = invoice.customer?.name || "Customer";
   const registeredPhone = invoice.customer?.phone || "";

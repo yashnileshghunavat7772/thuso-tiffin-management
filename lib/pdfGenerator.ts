@@ -443,10 +443,25 @@ export function getInvoicePdfFile(
 }
 
 /**
+ * Builds the direct customer online bill link for an invoice.
+ */
+export function getOnlineBillUrl(invoice: Invoice): string {
+  const origin =
+    typeof window !== "undefined" && window.location.origin
+      ? window.location.origin
+      : process.env.NEXT_PUBLIC_APP_URL || "https://tiffin.thuso.in";
+
+  if (!invoice.customer_id) return "";
+  const invoiceQuery = invoice.id ? `&invoice=${invoice.id}` : "";
+  return `${origin}/customer/bills?customer=${invoice.customer_id}${invoiceQuery}`;
+}
+
+/**
  * Formats clean, professional WhatsApp text message for the invoice.
  */
 export function formatWhatsAppInvoiceText(invoice: Invoice): string {
   const customerName = invoice.customer?.name || "Customer";
+  const onlineBillUrl = getOnlineBillUrl(invoice);
   const itemsText =
     invoice.items && invoice.items.length > 0
       ? invoice.items
@@ -472,6 +487,9 @@ export function formatWhatsAppInvoiceText(invoice: Invoice): string {
     `💰 *Total Amount:* ₹${invoice.total_amount}\n` +
     `✅ *Paid Amount:* ₹${invoice.paid_amount}\n` +
     `⏳ *Balance Due:* ₹${invoice.balance_due}\n\n` +
+    (onlineBillUrl
+      ? `📄 *View & Download Bill Online:*\n${onlineBillUrl}\n\n`
+      : "") +
     `📲 *UPI Payment Details:*\n` +
     `Pay to: *7875732006* (A/c Name: Rakhi)\n` +
     `Apps: Google Pay, PhonePe, Paytm\n\n` +
@@ -505,10 +523,7 @@ export function getWhatsAppShareUrl(phone: string, text: string): string {
  */
 export function formatWhatsAppPdfText(invoice: Invoice): string {
   const customerName = invoice.customer?.name || "Customer";
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const onlineBillUrl = origin && invoice.customer_id
-    ? `${origin}/customer/bills?customer=${invoice.customer_id}`
-    : "";
+  const onlineBillUrl = getOnlineBillUrl(invoice);
 
   return (
     `*THUSO – Rakhi's Kitchen*\n` +

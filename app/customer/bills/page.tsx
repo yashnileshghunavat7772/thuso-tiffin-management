@@ -53,12 +53,22 @@ export default function CustomerBillsPage() {
       setLoading(false);
       return;
     }
+    const invoiceParam = searchParams.get("invoice");
     fetch(`/api/invoices?customerId=${customerId}`)
       .then((res) => res.json())
-      .then((data) => setInvoices(Array.isArray(data) ? data : []))
+      .then((data) => {
+        const list: Invoice[] = Array.isArray(data) ? data : [];
+        setInvoices(list);
+        if (invoiceParam && list.length > 0) {
+          const matched = list.find((inv) => inv.id === invoiceParam);
+          if (matched) {
+            setViewInvoice(matched);
+          }
+        }
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [customerId]);
+  }, [customerId, searchParams]);
 
   return (
     <div className="space-y-6">
