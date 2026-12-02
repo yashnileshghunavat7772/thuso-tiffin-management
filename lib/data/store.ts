@@ -788,6 +788,88 @@ function isBillableDeliveryStatus(status: DeliveryStatus | string): boolean {
   return status === "ordered" || status === "delivered" || status === "extra" || status === "scheduled";
 }
 
+/**
+ * Splits a delivery record into 1 regular meal (YES) plus any additional tiffins (>1) into Extra.
+ */
+function splitRegularAndExtraTiffins(
+  record: Pick<DeliveryRecord, "status" | "meal_type" | "quantity" | "price">,
+  sub?: Partial<Subscription> | null
+): {
+  regularQty: number;
+  extraQty: number;
+  totalQty: number;
+  regularAmount: number;
+  extraAmount: number;
+  totalAmount: number;
+} {
+  if (!isBillableDeliveryStatus(record.status)) {
+    return {
+      regularQty: 0,
+      extraQty: 0,
+      totalQty: 0,
+      regularAmount: 0,
+      extraAmount: 0,
+      totalAmount: 0,
+    };
+  }
+
+  const qty = Math.max(1, Math.round(Number(record.quantity) || 1));
+  const regularRate =
+    record.meal_type === "lunch"
+      ? Number(sub?.lunch_rate ?? record.price ?? 60)
+      : Number(sub?.dinner_rate ?? record.price ?? 60);
+  const extraRate = Number(sub?.extra_meal_rate ?? record.price ?? 70);
+
+  if (record.status === "extra") {
+    if (qty > 1) {
+      const extraQty = qty - 1;
+      const regularAmount = regularRate;
+      const extraAmount = extraQty * Number(record.price || extraRate);
+      return {
+        regularQty: 1,
+        extraQty,
+        totalQty: qty,
+        regularAmount,
+        extraAmount,
+        totalAmount: regularAmount + extraAmount,
+      };
+    }
+    const extraAmount = Number(record.price || extraRate);
+    return {
+      regularQty: 0,
+      extraQty: 1,
+      totalQty: 1,
+      regularAmount: 0,
+      extraAmount,
+      totalAmount: extraAmount,
+    };
+  }
+
+  if (qty > 1) {
+    const extraQty = qty - 1;
+    const regularAmount = Number(record.price || regularRate);
+    const extraAmount = extraQty * extraRate;
+    return {
+      regularQty: 1,
+      extraQty,
+      totalQty: qty,
+      regularAmount,
+      extraAmount,
+      totalAmount: regularAmount + extraAmount,
+    };
+  }
+
+  const regularAmount = Number(record.price || regularRate);
+  return {
+    regularQty: 1,
+    extraQty: 0,
+    totalQty: 1,
+    regularAmount,
+    extraAmount: 0,
+    totalAmount: regularAmount,
+  };
+}
+
 export async function getDailyRegister(
   dateStr: string,
   mealType: MealType
@@ -1497,23 +1579,26 @@ export async function getCustomerCalendar(
     });
   }
 
-  const isTakenStatus = (s: string) =>
-    s === "delivered" || s === "ordered" || s === "extra";
-  const lunchDelivered = records
-    .filter((r) => r.meal_type === "lunch" && isTakenStatus(r.status))
-    .reduce((sum, r) => sum + (Number(r.quantity) || 1), 0);
-  const dinnerDelivered = records
-    .filter((r) => r.meal_type === "dinner" && isTakenStatus(r.status))
-    .reduce((sum, r) => sum + (Number(r.quantity) || 1), 0);
-  const extraCount = records
-    .filter((r) => r.status === "extra")
-    .reduce((sum, r) => sum + (Number(r.quantity) || 1), 0);
-  const cancelledCount = records.filter(
-    (r) => r.status === "cancelled" || r.status === "not_taken" || r.status === "no_meal"
-  ).length;
-  const totalBillable = records
-    .filter((r) => isTakenStatus(r.status))
-    .reduce((sum, r) => sum + r.price * (r.quantity || 1), 0);
+  let lunchDelivered = 0;
+  let dinnerDelivered = 0;
+  let extraCount = 0;
+  let cancelledCount = 0;
+  let totalBillable = 0;
+
+  for (const r of records) {
+    if (r.status === "cancelled" || r.status === "not_taken" || r.status === "no_meal") {
+      cancelledCount += 1;
+      continue;
+    }
+    const split = splitRegularAndExtraTiffins(r, sub);
+    if (r.meal_type === "lunch") {
+      lunchDelivered += split.totalQty;
+    } else if (r.meal_type === "dinner") {
+      dinnerDelivered += split.totalQty;
+    }
+    extraCount += split.extraQty;
+    totalBillable += split.totalAmount;
+  }
 
   return {
     customer,
@@ -1753,15 +1838,18 @@ export async function generateInvoice(params: {
       });
       totalAmount += fixedRate;
 
-      const extraMeals = records.filter((r) => r.status === "extra");
-      if (extraMeals.length > 0) {
+      const extraCount = records.reduce(
+        (sum, r) => sum + splitRegularAndExtraTiffins(r, sub).extraQty,
+        0
+      );
+      if (extraCount > 0) {
         const extraRate = sub.extra_meal_rate || 70;
-        const extraTotal = extraMeals.length * extraRate;
+        const extraTotal = extraCount * extraRate;
         items.push({
           id: crypto.randomUUID(),
           invoice_id: invoiceId,
-          description: `Extra Guest Tiffins (${extraMeals.length} tiffins @ ₹${extraRate})`,
-          quantity: extraMeals.length,
+          description: `Extra Guest Tiffins (${extraCount} tiffins @ ₹${extraRate})`,
+          quantity: extraCount,
           unit_price: extraRate,
           amount: extraTotal,
           meal_type: "extra",
@@ -1770,56 +1858,69 @@ export async function generateInvoice(params: {
         totalAmount += extraTotal;
       }
     } else {
-      const lunchRecords = records.filter((r) => r.meal_type === "lunch" && r.status !== "extra");
-      const dinnerRecords = records.filter((r) => r.meal_type === "dinner" && r.status !== "extra");
-      const extraRecords = records.filter((r) => r.status === "extra");
+      let lunchQty = 0;
+      let lunchTotal = 0;
+      let dinnerQty = 0;
+      let dinnerTotal = 0;
+      let extraQty = 0;
+      let extraTotal = 0;
 
-      if (lunchRecords.length > 0) {
+      for (const r of records) {
+        const split = splitRegularAndExtraTiffins(r, sub);
+        if (r.meal_type === "lunch") {
+          lunchQty += split.regularQty;
+          lunchTotal += split.regularAmount;
+        } else if (r.meal_type === "dinner") {
+          dinnerQty += split.regularQty;
+          dinnerTotal += split.regularAmount;
+        }
+        extraQty += split.extraQty;
+        extraTotal += split.extraAmount;
+      }
+
+      if (lunchQty > 0) {
         const rate = sub?.lunch_rate || 60;
-        const total = lunchRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
         items.push({
           id: crypto.randomUUID(),
           invoice_id: invoiceId,
           description: "Monthly Tiffin – Veg Thali (Lunch)",
-          quantity: lunchRecords.length,
+          quantity: lunchQty,
           unit_price: rate,
-          amount: total,
+          amount: lunchTotal,
           meal_type: "lunch",
           created_at: new Date().toISOString(),
         });
-        totalAmount += total;
+        totalAmount += lunchTotal;
       }
 
-      if (dinnerRecords.length > 0) {
+      if (dinnerQty > 0) {
         const rate = sub?.dinner_rate || 60;
-        const total = dinnerRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
         items.push({
           id: crypto.randomUUID(),
           invoice_id: invoiceId,
           description: "Monthly Tiffin – Dinner (Veg)",
-          quantity: dinnerRecords.length,
+          quantity: dinnerQty,
           unit_price: rate,
-          amount: total,
+          amount: dinnerTotal,
           meal_type: "dinner",
           created_at: new Date().toISOString(),
         });
-        totalAmount += total;
+        totalAmount += dinnerTotal;
       }
 
-      if (extraRecords.length > 0) {
+      if (extraQty > 0) {
         const rate = sub?.extra_meal_rate || 70;
-        const total = extraRecords.reduce((sum, r) => sum + r.price * r.quantity, 0);
         items.push({
           id: crypto.randomUUID(),
           invoice_id: invoiceId,
           description: "Extra Roti / Chapati / Add-on Meals",
-          quantity: extraRecords.length,
+          quantity: extraQty,
           unit_price: rate,
-          amount: total,
+          amount: extraTotal,
           meal_type: "extra",
           created_at: new Date().toISOString(),
         });
-        totalAmount += total;
+        totalAmount += extraTotal;
       }
     }
   }

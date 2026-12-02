@@ -131,7 +131,7 @@ export default function DailyRegisterPage() {
   );
   const dirtyCount = dirtyList.length;
 
-  // Stage a local preference mark (NEVER locks out or auto-delivers without Save My Marks)
+  // Stage a local preference mark (YES = 1 tiffin; >1 tiffin automatically goes into Extra)
   const handleStageMark = (
     customerId: string,
     newStatus: DeliveryStatus,
@@ -155,32 +155,41 @@ export default function DailyRegisterPage() {
       ? Math.max(1, quantity)
       : Math.max(1, currentMerged?.quantity || 1);
 
+    // Clicking YES gives 1 tiffin; taking more than 1 (>1) moves into Extra
+    const finalStatus: DeliveryStatus = isInactive
+      ? newStatus
+      : nextQty > 1
+      ? "extra"
+      : newStatus === "extra"
+      ? "ordered"
+      : newStatus;
+
     setDraftMarks((prev) => {
       const next = { ...prev };
       // If reverting back to exact saved DB state, remove from dirty map
       if (
         existingRow &&
-        existingRow.effectiveStatus === newStatus &&
+        existingRow.effectiveStatus === finalStatus &&
         existingRow.quantity === nextQty &&
         notes === undefined
       ) {
         delete next[customerId];
       } else {
         next[customerId] = {
-          status: newStatus,
+          status: finalStatus,
           quantity: nextQty,
           notes:
             notes !== undefined
               ? notes
-              : newStatus === "ordered"
-              ? "Order placed (YES)"
-              : newStatus === "no_meal"
+              : finalStatus === "ordered"
+              ? "Order placed (YES - 1 tiffin)"
+              : finalStatus === "no_meal"
               ? "Opted out (NO)"
-              : newStatus === "extra"
-              ? `Extra tiffin (${nextQty})`
-              : newStatus === "cancelled"
+              : finalStatus === "extra"
+              ? `1 Regular + ${Math.max(1, nextQty - 1)} Extra (${nextQty} tiffins)`
+              : finalStatus === "cancelled"
               ? "Cancelled"
-              : newStatus === "pending"
+              : finalStatus === "pending"
               ? "Reset to pending"
               : currentMerged?.deliveryRecord?.notes,
         };
@@ -373,7 +382,15 @@ export default function DailyRegisterPage() {
   // Calculate live kitchen counts from mergedRows (includes staged edits immediately)
   const orderedCount = mergedRows.filter((r) => r.effectiveStatus === "ordered").length;
   const deliveredCount = mergedRows.filter((r) => r.effectiveStatus === "delivered").length;
-  const extraCount = mergedRows.filter((r) => r.effectiveStatus === "extra").length;
+  const extraCount = mergedRows.reduce((sum, r) => {
+    if (r.effectiveStatus === "extra") {
+      return sum + (r.quantity > 1 ? r.quantity - 1 : 1);
+    }
+    if (r.effectiveStatus === "ordered" || r.effectiveStatus === "delivered") {
+      return sum + Math.max(0, (r.quantity || 1) - 1);
+    }
+    return sum;
+  }, 0);
   const yesOrdersTiffins = mergedRows.reduce((sum, r) => {
     if (
       r.effectiveStatus === "ordered" ||
@@ -750,6 +767,11 @@ export default function DailyRegisterPage() {
                       >
                         {statusInfo.label}
                       </span>
+                      {isExtra && (row.quantity || 1) > 1 && (
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                          1 Regular + {(row.quantity || 2) - 1} Extra
+                        </span>
+                      )}
                     </div>
                     <div className="truncate text-[11px] text-stone-500">
                       {row.customer.address}
@@ -765,15 +787,11 @@ export default function DailyRegisterPage() {
                   <div className="md:col-span-6 flex flex-wrap items-center justify-end md:justify-center gap-1.5 mt-3 md:mt-0">
                     {activeTabMode === "poll" ? (
                       <>
-                        {/* YES (Order Placed — NOT automatically Delivered) */}
+                        {/* YES (Always marks 1 regular tiffin taken) */}
                         <button
                           type="button"
                           onClick={() =>
-                            handleStageMark(
-                              row.customer.id,
-                              "ordered",
-                              Math.max(1, row.quantity || 1)
-                            )
+                            handleStageMark(row.customer.id, "ordered", 1)
                           }
                           className={cn(
                             "px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all border flex items-center gap-1",
@@ -781,10 +799,10 @@ export default function DailyRegisterPage() {
                               ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                               : "bg-white border-stone-200 text-stone-700 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
                           )}
-                          title="Mark as YES (Order Placed)"
+                          title="Mark as YES (1 tiffin taken)"
                         >
                           <Check className="w-3.5 h-3.5" />
-                          <span>YES (Order)</span>
+                          <span>YES (1 Tiffin)</span>
                         </button>
 
                         {/* NO */}
@@ -804,14 +822,14 @@ export default function DailyRegisterPage() {
                           <span>NO</span>
                         </button>
 
-                        {/* +Extra */}
+                        {/* +Extra (>1 tiffin automatically goes into Extra) */}
                         <button
                           type="button"
                           onClick={() =>
                             handleStageMark(
                               row.customer.id,
                               "extra",
-                              isExtra ? row.quantity : Math.max(2, row.quantity || 2)
+                              isExtra ? (row.quantity || 2) + 1 : 2
                             )
                           }
                           className={cn(
@@ -820,9 +838,14 @@ export default function DailyRegisterPage() {
                               ? "bg-sky-600 text-white border-sky-600 shadow-sm"
                               : "bg-white border-stone-200 text-sky-700 hover:border-sky-500 hover:bg-sky-50"
                           )}
+                          title="Mark >1 tiffin taken (adds additional tiffins into Extra)"
                         >
                           <PlusCircle className="w-3.5 h-3.5" />
-                          <span>+Extra</span>
+                          <span>
+                            {isExtra && (row.quantity || 1) > 1
+                              ? `+Extra (${(row.quantity || 2) - 1})`
+                              : "+Extra"}
+                          </span>
                         </button>
                       </>
                     ) : (
@@ -899,18 +922,21 @@ export default function DailyRegisterPage() {
                       </>
                     )}
 
-                    {/* Quantity Stepper when active */}
+                    {/* Quantity Stepper when active (1 = regular; >1 automatically moves to Extra) */}
                     {isActiveMeal && (
                       <div className="inline-flex items-center rounded-xl border border-stone-200 bg-white overflow-hidden">
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            const nextQty = Math.max(1, (row.quantity || 1) - 1);
                             handleStageMark(
                               row.customer.id,
-                              row.effectiveStatus,
-                              Math.max(1, (row.quantity || 1) - 1)
-                            )
-                          }
+                              nextQty === 1 && row.effectiveStatus === "extra"
+                                ? "ordered"
+                                : row.effectiveStatus,
+                              nextQty
+                            );
+                          }}
                           className="px-1.5 py-1.5 text-stone-500 hover:bg-stone-100"
                           title="Decrease quantity"
                         >
@@ -924,12 +950,12 @@ export default function DailyRegisterPage() {
                           onClick={() =>
                             handleStageMark(
                               row.customer.id,
-                              row.effectiveStatus,
+                              "extra",
                               (row.quantity || 1) + 1
                             )
                           }
                           className="px-1.5 py-1.5 text-stone-500 hover:bg-stone-100"
-                          title="Increase quantity"
+                          title="Add extra tiffin (>1 moves into Extra)"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
