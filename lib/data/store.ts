@@ -1497,18 +1497,22 @@ export async function getCustomerCalendar(
     });
   }
 
-  const lunchDelivered = records.filter(
-    (r) => r.meal_type === "lunch" && (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
-  ).length;
-  const dinnerDelivered = records.filter(
-    (r) => r.meal_type === "dinner" && (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
-  ).length;
-  const extraCount = records.filter((r) => r.status === "extra").length;
+  const isTakenStatus = (s: string) =>
+    s === "delivered" || s === "ordered" || s === "extra";
+  const lunchDelivered = records
+    .filter((r) => r.meal_type === "lunch" && isTakenStatus(r.status))
+    .reduce((sum, r) => sum + (Number(r.quantity) || 1), 0);
+  const dinnerDelivered = records
+    .filter((r) => r.meal_type === "dinner" && isTakenStatus(r.status))
+    .reduce((sum, r) => sum + (Number(r.quantity) || 1), 0);
+  const extraCount = records
+    .filter((r) => r.status === "extra")
+    .reduce((sum, r) => sum + (Number(r.quantity) || 1), 0);
   const cancelledCount = records.filter(
     (r) => r.status === "cancelled" || r.status === "not_taken" || r.status === "no_meal"
   ).length;
   const totalBillable = records
-    .filter((r) => r.status === "delivered" || r.status === "ordered" || r.status === "extra")
+    .filter((r) => isTakenStatus(r.status))
     .reduce((sum, r) => sum + r.price * (r.quantity || 1), 0);
 
   return {
