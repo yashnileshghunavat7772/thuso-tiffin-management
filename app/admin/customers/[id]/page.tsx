@@ -77,7 +77,15 @@ export default function CustomerProfilePage() {
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getTodayDateIST().slice(0, 7));
   const [calendarData, setCalendarData] = useState<any>(null);
   const [loadingCalendar, setLoadingCalendar] = useState(false);
-  const [showDailyBreakdown, setShowDailyBreakdown] = useState(false);
+  const [breakdownFilter, setBreakdownFilter] = useState<
+    "all_taken" | "lunch" | "dinner" | "extra" | "skipped" | null
+  >(null);
+
+  const toggleBreakdownFilter = (
+    filter: "all_taken" | "lunch" | "dinner" | "extra" | "skipped"
+  ) => {
+    setBreakdownFilter((prev) => (prev === filter ? null : filter));
+  };
 
   const syncPlanForm = (sub: Subscription | null) => {
     setPlanForm({
@@ -426,19 +434,38 @@ export default function CustomerProfilePage() {
         </div>
 
         <div className={cn("grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3", loadingCalendar && "opacity-60")}>
-          <div className="p-3.5 rounded-xl bg-gradient-to-br from-thuso-600 to-emerald-700 text-white shadow-xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-100">
-              Total Tiffins Taken
+          <button
+            type="button"
+            onClick={() => toggleBreakdownFilter("all_taken")}
+            className={cn(
+              "text-left p-3.5 rounded-xl bg-gradient-to-br from-thuso-600 to-emerald-700 text-white shadow-xs transition-all cursor-pointer hover:shadow-md hover:scale-[1.01]",
+              breakdownFilter === "all_taken" && "ring-2 ring-offset-2 ring-thuso-600"
+            )}
+            title="Click to see exact dates and tiffin counts"
+          >
+            <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-100">
+              <span>Total Tiffins Taken</span>
+              <span className="text-[9px] bg-white/20 px-1.5 py-0.5 rounded">
+                {breakdownFilter === "all_taken" ? "Hide" : "Dates"}
+              </span>
             </div>
             <div className="text-2xl font-black mt-1 tracking-tight">
               {calendarData?.summary?.totalMeals ?? 0}
             </div>
             <div className="text-[10px] text-emerald-100/90 mt-0.5">
-              Lunch + Dinner + Extra
+              Tap to view date-wise count →
             </div>
-          </div>
+          </button>
 
-          <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/70">
+          <button
+            type="button"
+            onClick={() => toggleBreakdownFilter("lunch")}
+            className={cn(
+              "text-left p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/70 transition-all cursor-pointer hover:bg-amber-50 hover:border-amber-400",
+              breakdownFilter === "lunch" && "ring-2 ring-amber-500 border-amber-500"
+            )}
+            title="Click to see Lunch dates"
+          >
             <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-800">
               <Sun className="w-3 h-3 text-amber-600" />
               <span>Lunch Taken</span>
@@ -446,10 +473,18 @@ export default function CustomerProfilePage() {
             <div className="text-xl font-black text-stone-900 mt-1">
               {calendarData?.summary?.lunchDelivered ?? 0}
             </div>
-            <div className="text-[10px] text-stone-500 mt-0.5">Delivered / Ordered</div>
-          </div>
+            <div className="text-[10px] text-amber-800/80 mt-0.5">Tap to view dates →</div>
+          </button>
 
-          <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200/70">
+          <button
+            type="button"
+            onClick={() => toggleBreakdownFilter("dinner")}
+            className={cn(
+              "text-left p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200/70 transition-all cursor-pointer hover:bg-indigo-50 hover:border-indigo-400",
+              breakdownFilter === "dinner" && "ring-2 ring-indigo-500 border-indigo-500"
+            )}
+            title="Click to see Dinner dates"
+          >
             <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-indigo-800">
               <Moon className="w-3 h-3 text-indigo-600" />
               <span>Dinner Taken</span>
@@ -457,10 +492,18 @@ export default function CustomerProfilePage() {
             <div className="text-xl font-black text-stone-900 mt-1">
               {calendarData?.summary?.dinnerDelivered ?? 0}
             </div>
-            <div className="text-[10px] text-stone-500 mt-0.5">Delivered / Ordered</div>
-          </div>
+            <div className="text-[10px] text-indigo-800/80 mt-0.5">Tap to view dates →</div>
+          </button>
 
-          <div className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200/70">
+          <button
+            type="button"
+            onClick={() => toggleBreakdownFilter("extra")}
+            className={cn(
+              "text-left p-3.5 rounded-xl bg-purple-50/60 border border-purple-200/70 transition-all cursor-pointer hover:bg-purple-50 hover:border-purple-400",
+              breakdownFilter === "extra" && "ring-2 ring-purple-500 border-purple-500"
+            )}
+            title="Click to see Extra tiffin dates"
+          >
             <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-purple-800">
               <Sparkles className="w-3 h-3 text-purple-600" />
               <span>Extra Tiffins</span>
@@ -468,18 +511,26 @@ export default function CustomerProfilePage() {
             <div className="text-xl font-black text-stone-900 mt-1">
               {calendarData?.summary?.extraCount ?? 0}
             </div>
-            <div className="text-[10px] text-stone-500 mt-0.5">Add-on / Guest</div>
-          </div>
+            <div className="text-[10px] text-purple-800/80 mt-0.5">Tap to view dates →</div>
+          </button>
 
-          <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200">
+          <button
+            type="button"
+            onClick={() => toggleBreakdownFilter("skipped")}
+            className={cn(
+              "text-left p-3.5 rounded-xl bg-stone-50 border border-stone-200 transition-all cursor-pointer hover:bg-stone-100 hover:border-stone-400",
+              breakdownFilter === "skipped" && "ring-2 ring-stone-500 border-stone-500"
+            )}
+            title="Click to see Skipped / No Meal dates"
+          >
             <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
               Skipped / No Meal
             </div>
             <div className="text-xl font-black text-stone-700 mt-1">
               {calendarData?.summary?.cancelledCount ?? 0}
             </div>
-            <div className="text-[10px] text-stone-400 mt-0.5">Cancelled entries</div>
-          </div>
+            <div className="text-[10px] text-stone-500 mt-0.5">Tap to view dates →</div>
+          </button>
 
           <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
             <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
@@ -492,81 +543,215 @@ export default function CustomerProfilePage() {
           </div>
         </div>
 
-        {/* Expandable Day-by-Day Taken Log */}
+        {/* Date-wise Tiffins Taken Breakdown (triggered when clicking Total Tiffins Taken or any meal tile) */}
         {(() => {
-          const takenDays = (calendarData?.days || []).filter(
-            (d: any) =>
-              ["delivered", "ordered", "extra", "cancelled", "no_meal", "not_taken"].includes(
-                d.lunch?.status
-              ) ||
-              ["delivered", "ordered", "extra", "cancelled", "no_meal", "not_taken"].includes(
-                d.dinner?.status
-              )
-          );
-          if (takenDays.length === 0) {
+          const isTaken = (s?: string) =>
+            s === "delivered" || s === "ordered" || s === "extra";
+          const isSkipped = (s?: string) =>
+            s === "cancelled" || s === "no_meal" || s === "not_taken";
+
+          const parsedDays = (calendarData?.days || []).map((d: any) => {
+            const lunchTakenQty = isTaken(d.lunch?.status)
+              ? Math.max(1, Number(d.lunch?.quantity) || 1)
+              : 0;
+            const dinnerTakenQty = isTaken(d.dinner?.status)
+              ? Math.max(1, Number(d.dinner?.quantity) || 1)
+              : 0;
+            const lunchExtra =
+              d.lunch?.status === "extra"
+                ? lunchTakenQty > 1
+                  ? lunchTakenQty - 1
+                  : 1
+                : Math.max(0, lunchTakenQty - 1);
+            const dinnerExtra =
+              d.dinner?.status === "extra"
+                ? dinnerTakenQty > 1
+                  ? dinnerTakenQty - 1
+                  : 1
+                : Math.max(0, dinnerTakenQty - 1);
+
+            return {
+              ...d,
+              lunchTakenQty,
+              dinnerTakenQty,
+              totalTakenQty: lunchTakenQty + dinnerTakenQty,
+              totalExtraQty: lunchExtra + dinnerExtra,
+              hasSkipped: isSkipped(d.lunch?.status) || isSkipped(d.dinner?.status),
+            };
+          });
+
+          const totalRecordedDays = parsedDays.filter(
+            (d: any) => d.totalTakenQty > 0 || d.hasSkipped
+          ).length;
+
+          const activeFilter = breakdownFilter;
+          const visibleDays = activeFilter
+            ? parsedDays.filter((d: any) => {
+                if (activeFilter === "all_taken") return d.totalTakenQty > 0;
+                if (activeFilter === "lunch") return d.lunchTakenQty > 0;
+                if (activeFilter === "dinner") return d.dinnerTakenQty > 0;
+                if (activeFilter === "extra") return d.totalExtraQty > 0;
+                if (activeFilter === "skipped") return d.hasSkipped;
+                return false;
+              })
+            : [];
+
+          if (totalRecordedDays === 0) {
             return (
               <p className="text-[11px] text-stone-400 pt-1">
                 No delivery entries recorded yet for this month.
               </p>
             );
           }
-          return (
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setShowDailyBreakdown(!showDailyBreakdown)}
-                className="text-xs font-semibold text-thuso-700 hover:text-thuso-800 hover:underline inline-flex items-center gap-1"
-              >
-                <Calendar className="w-3.5 h-3.5" />
-                <span>
-                  {showDailyBreakdown
-                    ? "Hide date-wise entries"
-                    : `View date-wise entries (${takenDays.length} days with records)`}
-                </span>
-              </button>
 
-              {showDailyBreakdown && (
-                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
-                  {takenDays.map((d: any) => (
-                    <div
-                      key={d.date}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl border border-stone-200/80 bg-stone-50/60 text-[11px]"
-                    >
-                      <span className="font-bold text-stone-700">{formatDate(d.date)}</span>
-                      <div className="flex items-center gap-1.5">
-                        {d.lunch && d.lunch.status !== "scheduled" && (
-                          <span
-                            className={cn(
-                              "px-2 py-0.5 rounded-full font-bold uppercase text-[10px]",
-                              d.lunch.status === "delivered" || d.lunch.status === "ordered"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : d.lunch.status === "extra"
-                                ? "bg-purple-100 text-purple-800"
-                                : "bg-stone-200 text-stone-600"
-                            )}
-                          >
-                            L: {d.lunch.status === "no_meal" || d.lunch.status === "not_taken" ? "No" : d.lunch.status}
-                            {d.lunch.quantity > 1 ? ` ×${d.lunch.quantity}` : ""}
-                          </span>
+          return (
+            <div className="pt-1 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleBreakdownFilter("all_taken")}
+                  className="text-xs font-semibold text-thuso-700 hover:text-thuso-800 hover:underline inline-flex items-center gap-1.5"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>
+                    {activeFilter
+                      ? "Hide date-wise tiffin log"
+                      : `Click Total Tiffins Taken above to view date-wise breakdown (${totalRecordedDays} day${totalRecordedDays === 1 ? "" : "s"})`}
+                  </span>
+                </button>
+
+                {activeFilter && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {(
+                      [
+                        { id: "all_taken", label: "All Taken" },
+                        { id: "lunch", label: "Lunch" },
+                        { id: "dinner", label: "Dinner" },
+                        { id: "extra", label: "Extra" },
+                        { id: "skipped", label: "Skipped" },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setBreakdownFilter(tab.id)}
+                        className={cn(
+                          "px-2.5 py-1 rounded-full font-semibold border transition-colors",
+                          activeFilter === tab.id
+                            ? "bg-thuso-600 text-white border-thuso-600"
+                            : "bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100"
                         )}
-                        {d.dinner && d.dinner.status !== "scheduled" && (
-                          <span
-                            className={cn(
-                              "px-2 py-0.5 rounded-full font-bold uppercase text-[10px]",
-                              d.dinner.status === "delivered" || d.dinner.status === "ordered"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : d.dinner.status === "extra"
-                                ? "bg-purple-100 text-purple-800"
-                                : "bg-stone-200 text-stone-600"
-                            )}
-                          >
-                            D: {d.dinner.status === "no_meal" || d.dinner.status === "not_taken" ? "No" : d.dinner.status}
-                            {d.dinner.quantity > 1 ? ` ×${d.dinner.quantity}` : ""}
-                          </span>
-                        )}
-                      </div>
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {activeFilter && (
+                <div className="rounded-xl border border-stone-200 overflow-hidden bg-stone-50/40">
+                  {visibleDays.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-stone-500">
+                      No dates found for this filter in the selected month.
                     </div>
-                  ))}
+                  ) : (
+                    <div className="overflow-x-auto max-h-80 overflow-y-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-stone-100/90 sticky top-0 text-[10px] font-bold uppercase tracking-wider text-stone-500 border-b border-stone-200">
+                          <tr>
+                            <th className="py-2.5 px-3.5">Date</th>
+                            <th className="py-2.5 px-3.5">Lunch</th>
+                            <th className="py-2.5 px-3.5">Dinner</th>
+                            <th className="py-2.5 px-3.5">Extra Included</th>
+                            <th className="py-2.5 px-3.5 text-right">Total Tiffins Taken</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-stone-100 bg-white">
+                          {visibleDays.map((d: any) => {
+                            const dayLabel = new Intl.DateTimeFormat("en-IN", {
+                              weekday: "short",
+                            }).format(new Date(`${d.date}T00:00:00+05:30`));
+
+                            return (
+                              <tr key={d.date} className="hover:bg-stone-50/70">
+                                <td className="py-2.5 px-3.5 font-bold text-stone-800 whitespace-nowrap">
+                                  {formatDate(d.date)}{" "}
+                                  <span className="text-[10px] font-medium text-stone-400">
+                                    ({dayLabel})
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3.5">
+                                  {d.lunchTakenQty > 0 ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[11px]">
+                                      {d.lunchTakenQty} {d.lunchTakenQty === 1 ? "Tiffin" : "Tiffins"}
+                                    </span>
+                                  ) : isSkipped(d.lunch?.status) ? (
+                                    <span className="text-[11px] font-medium text-stone-400">
+                                      No Meal
+                                    </span>
+                                  ) : (
+                                    <span className="text-stone-300">—</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3.5">
+                                  {d.dinnerTakenQty > 0 ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold text-[11px]">
+                                      {d.dinnerTakenQty} {d.dinnerTakenQty === 1 ? "Tiffin" : "Tiffins"}
+                                    </span>
+                                  ) : isSkipped(d.dinner?.status) ? (
+                                    <span className="text-[11px] font-medium text-stone-400">
+                                      No Meal
+                                    </span>
+                                  ) : (
+                                    <span className="text-stone-300">—</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3.5">
+                                  {d.totalExtraQty > 0 ? (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200 font-bold text-[11px]">
+                                      +{d.totalExtraQty} Extra
+                                    </span>
+                                  ) : (
+                                    <span className="text-stone-300">—</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3.5 text-right font-black text-emerald-700 whitespace-nowrap">
+                                  {d.totalTakenQty}{" "}
+                                  {d.totalTakenQty === 1 ? "Tiffin" : "Tiffins"}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot className="bg-emerald-50/70 border-t border-emerald-200 font-bold text-xs text-emerald-900">
+                          <tr>
+                            <td className="py-2.5 px-3.5" colSpan={4}>
+                              Showing {visibleDays.length} date{visibleDays.length === 1 ? "" : "s"}
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right font-black">
+                              {visibleDays.reduce(
+                                (sum: number, d: any) =>
+                                  sum +
+                                  (activeFilter === "lunch"
+                                    ? d.lunchTakenQty
+                                    : activeFilter === "dinner"
+                                    ? d.dinnerTakenQty
+                                    : activeFilter === "extra"
+                                    ? d.totalExtraQty
+                                    : activeFilter === "skipped"
+                                    ? (isSkipped(d.lunch?.status) ? 1 : 0) +
+                                      (isSkipped(d.dinner?.status) ? 1 : 0)
+                                    : d.totalTakenQty),
+                                0
+                              )}{" "}
+                              {activeFilter === "skipped" ? "Skipped" : "Tiffins"}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
