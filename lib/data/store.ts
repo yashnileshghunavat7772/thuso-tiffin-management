@@ -1688,10 +1688,89 @@ function formatShortPeriodDate(isoDate: string): string {
   return `${parts[2]} ${months[mIdx] || parts[1]}`;
 }
 
+async function resolveCateringCustomer(params: {
+  name: string;
+  phone: string;
+  address?: string;
+}): Promise<Customer> {
+  const cleanName = params.name.trim();
+  const cleanPhone = params.phone.trim();
+  if (!cleanName) throw new Error("Customer name is required for Catering Bill.");
+  if (!cleanPhone) throw new Error("Mobile number is required for Catering Bill.");
+
+  const phoneDigits = cleanPhone.replace(/[^0-9]/g, "").slice(-10);
+  const existingCustomers = await getCustomers();
+  const matched = existingCustomers.find((c) => {
+    const cDigits = (c.phone || "").replace(/[^0-9]/g, "").slice(-10);
+    return (
+      cDigits &&
+      phoneDigits &&
+      cDigits === phoneDigits &&
+      c.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+  });
+  if (matched) return matched;
+
+  const customerId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const todayStr = getTodayDateIST();
+  const catNumber = `CAT-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const customerRow = {
+      id: customerId,
+      customer_number: catNumber,
+      name: cleanName,
+      phone: cleanPhone,
+      email: null,
+      address: params.address?.trim() || "Catering / Event Order",
+      company: "Catering Client",
+      delivery_notes: null,
+      status: "inactive" as const,
+      join_date: todayStr,
+      created_at: now,
+      updated_at: now,
+    };
+    const { data, error } = await supabase
+      .from("customers")
+      .insert(customerRow)
+      .select()
+      .single();
+    if (error) {
+      console.error("Supabase error in resolveCateringCustomer:", error);
+      throw new Error(`Failed to save catering customer: ${error.message}`);
+    }
+    return formatCustomerRecord(data);
+  }
+
+  const store = loadLocalStore();
+  const newCustomer: Customer = {
+    id: customerId,
+    customer_number: catNumber,
+    name: cleanName,
+    phone: cleanPhone,
+    email: "",
+    address: params.address?.trim() || "Catering / Event Order",
+    company: "Catering Client",
+    delivery_notes: "",
+    status: "inactive",
+    join_date: todayStr,
+    created_at: now,
+    updated_at: now,
+  };
+  store.customers.push(newCustomer);
+  saveLocalStore(store);
+  return newCustomer;
+}
+
 export async function generateInvoice(params: {
-  customerId: string;
+  customerId?: string;
+  cateringCustomerName?: string;
+  cateringCustomerPhone?: string;
+  cateringAddress?: string;
   billingMonth: string; // "YYYY-MM"
-  mode?: "auto" | "quick";
+  mode?: "auto" | "quick" | "catering";
   periodStart?: string; // "YYYY-MM-DD"
   periodEnd?: string; // "YYYY-MM-DD"
   quickLunchCount?: number;
@@ -1709,11 +1788,23 @@ export async function generateInvoice(params: {
   customItems?: Array<{ description: string; quantity: number; unit?: string; unit_price: number }>;
   notes?: string;
 }): Promise<Invoice> {
-  const customer = await getCustomerById(params.customerId);
-  if (!customer) throw new Error("Customer not found");
+  const customer =
+    params.mode === "catering" && !params.customerId
+      ? await resolveCateringCustomer({
+          name: params.cateringCustomerName || "",
+          phone: params.cateringCustomerPhone || "",
+          address: params.cateringAddress,
+        })
+      : params.customerId
+        ? await getCustomerById(params.customerId)
+        : null;
 
-  const sub = await getSubscriptionByCustomerId(params.customerId);
-  const billingMonth = (params.billingMonth || (params.periodStart ? params.periodStart.slice(0, 7) : new Date().toISOString().slice(0, 7))).slice(0, 7);
+  if (!customer) throw new Error("Customer not found");
+  const resolvedCustomerId = customer.id;
+
+  const sub =
+    params.mode === "catering" ? null : await getSubscriptionByCustomerId(resolvedCustomerId);
+  const billingMonth = (params.billingMonth || (params.periodStart ? params.periodStart.slice(0, 7) : getTodayDateIST().slice(0, 7))).slice(0, 7);
   const [yearStr, monthStr] = billingMonth.split("-");
   const year = parseInt(yearStr, 10);
   const month = parseInt(monthStr, 10);
@@ -1728,12 +1819,15 @@ export async function generateInvoice(params: {
 
   const supabase = getActiveSupabase();
   const invoiceId = crypto.randomUUID();
-  const invNumber = `INV-${billingMonth.replace("-", "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const invPrefix = params.mode === "catering" ? "CAT" : "INV";
+  const invNumber = `${invPrefix}-${billingMonth.replace("-", "")}-${Math.floor(1000 + Math.random() * 9000)}`;
 
   const items: any[] = [];
   let totalAmount = 0;
 
-  if (params.mode === "quick") {
+  if (params.mode === "catering") {
+    // Catering items come from params.customItems below
+  } else if (params.mode === "quick") {
     const lunchCount = Math.max(0, Math.round(Number(params.quickLunchCount) || 0));
     const lunchRate = Math.max(0, Number(params.quickLunchRate ?? sub?.lunch_rate ?? 60));
     const dinnerCount = Math.max(0, Math.round(Number(params.quickDinnerCount) || 0));
@@ -1799,7 +1893,7 @@ export async function generateInvoice(params: {
       const { data, error } = await supabase
         .from("delivery_records")
         .select("*")
-        .eq("customer_id", params.customerId)
+        .eq("customer_id", resolvedCustomerId)
         .gte("delivery_date", periodStart)
         .lte("delivery_date", periodEnd);
 
@@ -1817,7 +1911,7 @@ export async function generateInvoice(params: {
       const store = loadLocalStore();
       records = store.deliveryRecords.filter(
         (r) =>
-          r.customer_id === params.customerId &&
+          r.customer_id === resolvedCustomerId &&
           r.delivery_date >= periodStart &&
           r.delivery_date <= periodEnd &&
           (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
@@ -1948,6 +2042,10 @@ export async function generateInvoice(params: {
     throw new Error("Please enter at least 1 tiffin taken (Lunch, Dinner, or Extra) or add a custom item.");
   }
 
+  if (params.mode === "catering" && items.length === 0) {
+    throw new Error("Please add at least 1 catering item with quantity and price.");
+  }
+
   let finalTotal = totalAmount;
   const discount = Number(params.discount) || 0;
   if (discount > 0) {
@@ -2005,13 +2103,15 @@ export async function generateInvoice(params: {
   const dueDateStr = dueDate.toISOString().slice(0, 10);
 
   const defaultNotes =
-    params.mode === "quick" && params.periodStart && params.periodEnd
-      ? `Quick Bill for ${customer.name} (${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)})`
-      : `Invoice for ${customer.name} - ${billingMonth}`;
+    params.mode === "catering"
+      ? `Catering Bill for ${customer.name} (${customer.phone}) — Event Date: ${periodStart}`
+      : params.mode === "quick" && params.periodStart && params.periodEnd
+        ? `Quick Bill for ${customer.name} (${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)})`
+        : `Invoice for ${customer.name} - ${billingMonth}`;
 
   const invoiceRow = {
     id: invoiceId,
-    customer_id: params.customerId,
+    customer_id: resolvedCustomerId,
     invoice_number: invNumber,
     billing_month: billingMonth,
     period_start: periodStart,
@@ -2027,7 +2127,7 @@ export async function generateInvoice(params: {
   };
 
   const enrichedInvoiceMeta = {
-    order_type: params.orderType || "Daily Tiffin",
+    order_type: params.orderType || (params.mode === "catering" ? "Catering Order" : "Daily Tiffin"),
     subtotal: Math.round(totalAmount * 100) / 100,
     discount_amount: discount,
     delivery_charges: deliveryCharges,
@@ -2059,12 +2159,14 @@ export async function generateInvoice(params: {
       }
     }
 
-    await addNotification({
-      customer_id: params.customerId,
-      title: `New Invoice Issued (${invNumber})`,
-      message: `Your meal bill (${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)}) of ₹${invoiceRow.total_amount} is ready. Due by ${invoiceRow.due_date}.`,
-      type: "invoice",
-    });
+    if (params.mode !== "catering") {
+      await addNotification({
+        customer_id: resolvedCustomerId,
+        title: `New Invoice Issued (${invNumber})`,
+        message: `Your meal bill (${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)}) of ₹${invoiceRow.total_amount} is ready. Due by ${invoiceRow.due_date}.`,
+        type: "invoice",
+      });
+    }
 
     return { ...invoiceRow, ...enrichedInvoiceMeta, items, customer } as Invoice;
   }

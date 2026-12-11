@@ -18,11 +18,14 @@ function formatScheduleLabel(schedule?: string): string {
 }
 
 export default async function SubscriptionsPage() {
-  const [customers, subscriptions, settings] = await Promise.all([
+  const [allCustomers, subscriptions, settings] = await Promise.all([
     getCustomers(),
     getSubscriptions(),
     getBusinessSettings(),
   ]);
+  const customers = allCustomers.filter(
+    (c) => c.company !== "Catering Client" && !c.customer_number?.startsWith("CAT-")
+  );
 
   // Match exact resolution logic of getSubscriptionByCustomerId: prefer active, else latest
   const subByCustomer = new Map<string, Subscription>();

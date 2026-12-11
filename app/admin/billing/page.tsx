@@ -16,13 +16,18 @@ import {
   CalendarRange,
   Search,
   Utensils,
+  Plus,
+  Trash2,
+  User,
+  Phone,
+  ChefHat,
 } from "lucide-react";
 import { Customer, Invoice, Subscription } from "@/types";
 import { formatCurrency, cn } from "@/lib/utils";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 
-type BillingMode = "quick" | "auto";
+type BillingMode = "quick" | "auto" | "catering";
 
 export default function BillingEnginePage() {
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -54,6 +59,15 @@ export default function BillingEnginePage() {
   const [quickDinnerRate, setQuickDinnerRate] = useState<number>(60);
   const [quickExtraCount, setQuickExtraCount] = useState<number>(0);
   const [quickExtraRate, setQuickExtraRate] = useState<number>(70);
+
+  // Catering Business Bill Fields
+  const [cateringName, setCateringName] = useState<string>("");
+  const [cateringPhone, setCateringPhone] = useState<string>("");
+  const [cateringDate, setCateringDate] = useState<string>(todayIso);
+  const [cateringAddress, setCateringAddress] = useState<string>("");
+  const [cateringItems, setCateringItems] = useState<
+    Array<{ description: string; quantity: number; unit: string; unit_price: number }>
+  >([{ description: "", quantity: 1, unit: "", unit_price: 0 }]);
 
   // Status & Sharing States
   const [loading, setLoading] = useState<boolean>(false);
@@ -217,9 +231,59 @@ export default function BillingEnginePage() {
     advancePaid,
   ]);
 
+  const addCateringItem = () => {
+    setCateringItems([
+      ...cateringItems,
+      { description: "", quantity: 1, unit: "", unit_price: 0 },
+    ]);
+  };
+
+  const removeCateringItem = (index: number) => {
+    if (cateringItems.length <= 1) {
+      setCateringItems([{ description: "", quantity: 1, unit: "", unit_price: 0 }]);
+      return;
+    }
+    setCateringItems(cateringItems.filter((_, i) => i !== index));
+  };
+
+  const updateCateringItem = (
+    index: number,
+    field: "description" | "quantity" | "unit" | "unit_price",
+    val: any
+  ) => {
+    const updated = [...cateringItems];
+    updated[index] = { ...updated[index], [field]: val };
+    setCateringItems(updated);
+  };
+
+  const cateringPreview = useMemo(() => {
+    const validRows = cateringItems.filter(
+      (it) => it.description.trim() && (Number(it.quantity) || 0) > 0 && (Number(it.unit_price) || 0) > 0
+    );
+    const subtotal = validRows.reduce(
+      (sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unit_price) || 0),
+      0
+    );
+    const afterDiscount = Math.max(0, subtotal - (Number(discount) || 0) + (Number(deliveryCharges) || 0));
+    const gstAmt = (Number(gstPercent) || 0) > 0 ? (afterDiscount * Number(gstPercent)) / 100 : 0;
+    const grandTotal = Math.round((afterDiscount + gstAmt) * 100) / 100;
+    const paid = Math.min(Number(advancePaid) || 0, grandTotal);
+    const balanceDue = Math.max(0, Math.round((grandTotal - paid) * 100) / 100);
+    const totalQty = validRows.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+
+    return {
+      itemCount: validRows.length,
+      totalQty,
+      subtotal,
+      gstAmt,
+      grandTotal,
+      balanceDue,
+    };
+  }, [cateringItems, discount, deliveryCharges, gstPercent, advancePaid]);
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCustomerId) return;
+    if (billingMode !== "catering" && !selectedCustomerId) return;
     setLoading(true);
     setError(null);
     setSuccessInvoiceId(null);
@@ -229,6 +293,68 @@ export default function BillingEnginePage() {
       const validCustomItems = extraItems.filter(
         (it) => it.description.trim() && it.quantity > 0 && it.unit_price > 0
       );
+
+      if (billingMode === "catering") {
+        if (!cateringName.trim()) {
+          setError("Please enter the customer's name for the Catering Bill.");
+          setLoading(false);
+          return;
+        }
+        if (!cateringPhone.trim() || cateringPhone.replace(/[^0-9]/g, "").length < 10) {
+          setError("Please enter a valid 10-digit mobile number for the customer.");
+          setLoading(false);
+          return;
+        }
+        const validCateringItems = cateringItems.filter(
+          (it) => it.description.trim() && (Number(it.quantity) || 0) > 0 && (Number(it.unit_price) || 0) > 0
+        );
+        if (validCateringItems.length === 0) {
+          setError("Please add at least 1 catering item with item name, quantity, and price.");
+          setLoading(false);
+          return;
+        }
+
+        const eventDate = cateringDate || todayIso;
+        const payload = {
+          mode: "catering" as const,
+          cateringCustomerName: cateringName.trim(),
+          cateringCustomerPhone: cateringPhone.trim(),
+          cateringAddress: cateringAddress.trim() || undefined,
+          billingMonth: eventDate.slice(0, 7) || billingMonth,
+          periodStart: eventDate,
+          periodEnd: eventDate,
+          orderType: orderType === "Daily Tiffin" ? "Catering Order" : orderType,
+          discount: Number(discount) || 0,
+          deliveryCharges: Number(deliveryCharges) || 0,
+          gstPercent: Number(gstPercent) || 0,
+          advancePaid: Number(advancePaid) || 0,
+          customItems: validCateringItems.map((it) => ({
+            description: it.description.trim(),
+            quantity: Number(it.quantity) || 1,
+            unit: it.unit.trim() || undefined,
+            unit_price: Number(it.unit_price) || 0,
+          })),
+          notes: notes.trim() || undefined,
+        };
+
+        const res = await fetch("/api/invoices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        if (res.ok) {
+          const inv = await res.json();
+          setSuccessInvoiceId(inv.id);
+          setGeneratedInvoice(inv);
+          showToast(`Catering Bill ${inv.invoice_number} created for ${cateringName.trim()}!`);
+        } else {
+          const err = await res.json();
+          setError(err.error || "Failed to generate catering invoice");
+        }
+        setLoading(false);
+        return;
+      }
 
       if (billingMode === "quick") {
         if (!fromDate || !toDate) {
@@ -311,20 +437,21 @@ export default function BillingEnginePage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-stone-900">Billing Engine</h1>
         <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
-          Create a Quick Tiffin Bill directly by entering the number of tiffins taken &amp; date range, or auto-generate monthly bills from delivery records.
+          Create a Quick Tiffin Bill, auto-generate Monthly Tiffin Invoices, or create custom Catering Business bills.
         </p>
       </div>
 
-      {/* Mode Switcher Tabs: Two Distinct Sections */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* Mode Switcher Tabs: Three Distinct Sections */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <button
           type="button"
           onClick={() => {
             setBillingMode("quick");
+            if (orderType === "Catering Order") setOrderType("Daily Tiffin");
             setError(null);
           }}
           className={cn(
@@ -345,14 +472,14 @@ export default function BillingEnginePage() {
             <Zap className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-bold text-sm text-stone-900">Quick Tiffin Bill</span>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 uppercase tracking-wider">
-                Direct Entry
+                Direct
               </span>
             </div>
             <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-              Directly enter number of tiffins taken &amp; From–To dates to generate an instant customer bill.
+              Enter number of tiffins taken &amp; From–To dates for an instant bill.
             </p>
           </div>
         </button>
@@ -361,6 +488,7 @@ export default function BillingEnginePage() {
           type="button"
           onClick={() => {
             setBillingMode("auto");
+            if (orderType === "Catering Order") setOrderType("Daily Tiffin");
             setError(null);
           }}
           className={cn(
@@ -381,14 +509,51 @@ export default function BillingEnginePage() {
             <Calculator className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-bold text-sm text-stone-900">Auto Monthly Bill</span>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 uppercase tracking-wider">
-                From Register
+                Register
               </span>
             </div>
             <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-              Automatically calculate monthly invoice totals from daily marked delivery records.
+              Auto-calculate monthly invoice totals from marked delivery records.
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setBillingMode("catering");
+            setOrderType("Catering Order");
+            setError(null);
+          }}
+          className={cn(
+            "text-left p-4 rounded-2xl border-2 transition-all flex items-start gap-3",
+            billingMode === "catering"
+              ? "border-amber-600 bg-amber-50/70 shadow-sm"
+              : "border-stone-200 bg-white hover:border-stone-300"
+          )}
+        >
+          <div
+            className={cn(
+              "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+              billingMode === "catering"
+                ? "bg-amber-600 text-white"
+                : "bg-stone-100 text-stone-600"
+            )}
+          >
+            <ChefHat className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-bold text-sm text-stone-900">Catering Bill</span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 uppercase tracking-wider">
+                Events
+              </span>
+            </div>
+            <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+              Add customer name, mobile no., items taken, quantity &amp; item price.
             </p>
           </div>
         </button>
@@ -499,65 +664,256 @@ export default function BillingEnginePage() {
 
       <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs">
         <form onSubmit={handleGenerate} className="space-y-5">
-          {/* Customer Selector + Search */}
-          <div className="space-y-2.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Find Customer
-                </label>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={customerSearch}
-                    onChange={(e) => setCustomerSearch(e.target.value)}
-                    placeholder="Filter by name, phone, or THU-ID..."
-                    className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600"
-                  />
+          {/* Customer Selector (Quick & Auto Modes) */}
+          {billingMode !== "catering" ? (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Find Customer
+                  </label>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      placeholder="Filter by name, phone, or THU-ID..."
+                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Select Customer * ({filteredCustomers.length})
+                  </label>
+                  <select
+                    value={selectedCustomerId}
+                    onChange={(e) => setSelectedCustomerId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
+                  >
+                    {filteredCustomers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.customer_number}) — {c.phone}
+                      </option>
+                    ))}
+                    {filteredCustomers.length === 0 && (
+                      <option value="">No matching customer</option>
+                    )}
+                  </select>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Select Customer * ({filteredCustomers.length})
-                </label>
-                <select
-                  value={selectedCustomerId}
-                  onChange={(e) => setSelectedCustomerId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
-                >
-                  {filteredCustomers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.customer_number}) — {c.phone}
-                    </option>
-                  ))}
-                  {filteredCustomers.length === 0 && (
-                    <option value="">No matching customer</option>
+              {selectedCustomerId && (
+                <div className="px-3.5 py-2 rounded-xl bg-stone-50 border border-stone-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600">
+                  {loadingSub ? (
+                    <span>Loading customer meal rates...</span>
+                  ) : customerSub ? (
+                    <>
+                      <span>
+                        Plan: <strong className="text-stone-900">{customerSub.plan_name}</strong> ({customerSub.billing_type === "fixed_monthly" ? "Fixed Monthly" : "Per Tiffin"})
+                      </span>
+                      <span className="font-mono text-stone-800">
+                        Lunch: ₹{customerSub.lunch_rate} • Dinner: ₹{customerSub.dinner_rate} • Extra: ₹{customerSub.extra_meal_rate}
+                      </span>
+                    </>
+                  ) : (
+                    <span>Default Rates: Lunch ₹60 • Dinner ₹60 • Extra ₹70</span>
                   )}
-                </select>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* SECTION C: CATERING BUSINESS BILL */
+            <div className="space-y-5">
+              {/* Catering Customer Details */}
+              <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-stone-900">
+                    <ChefHat className="w-4 h-4 text-amber-700" />
+                    <span>Catering Customer Details</span>
+                  </div>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const picked = customers.find((c) => c.id === e.target.value);
+                      if (picked) {
+                        setCateringName(picked.name);
+                        setCateringPhone(picked.phone);
+                        if (picked.address) setCateringAddress(picked.address);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-amber-200 bg-white text-[11px] font-semibold text-stone-700 cursor-pointer"
+                  >
+                    <option value="">Optional: Fill from existing customer...</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} — {c.phone}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      Customer Name *
+                    </label>
+                    <div className="relative">
+                      <User className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        required
+                        value={cateringName}
+                        onChange={(e) => setCateringName(e.target.value)}
+                        placeholder="Enter customer full name"
+                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-amber-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      Mobile Number *
+                    </label>
+                    <div className="relative">
+                      <Phone className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="tel"
+                        required
+                        value={cateringPhone}
+                        onChange={(e) => setCateringPhone(e.target.value)}
+                        placeholder="e.g. 9876543210"
+                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-amber-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      Event / Order Date
+                    </label>
+                    <input
+                      type="date"
+                      value={cateringDate}
+                      onChange={(e) => setCateringDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-amber-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                      Venue / Address (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={cateringAddress}
+                      onChange={(e) => setCateringAddress(e.target.value)}
+                      placeholder="e.g. Lohegaon / Event Hall"
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-amber-600"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Catering Items Taken */}
+              <div className="p-4 rounded-2xl bg-stone-50/80 border border-stone-200/90 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-stone-900">
+                    <Utensils className="w-4 h-4 text-amber-600" />
+                    <span>Items Taken (Item, Quantity &amp; Price)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addCateringItem}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-2xs transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Item</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {cateringItems.map((item, idx) => {
+                    const rowAmount = (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
+                    return (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-12 gap-2.5 items-end bg-white p-3 rounded-xl border border-stone-200/80"
+                      >
+                        <div className="col-span-12 sm:col-span-5">
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1">
+                            Item Name *
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Veg Biryani, Paneer Masala, Sweet"
+                            value={item.description}
+                            onChange={(e) => updateCateringItem(idx, "description", e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-semibold text-stone-800 focus:outline-none focus:border-amber-600"
+                          />
+                        </div>
+
+                        <div className="col-span-4 sm:col-span-2">
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1">
+                            Qty *
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            step="any"
+                            value={item.quantity}
+                            onChange={(e) =>
+                              updateCateringItem(idx, "quantity", Math.max(0, parseFloat(e.target.value) || 0))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-bold text-center focus:outline-none focus:border-amber-600"
+                          />
+                        </div>
+
+                        <div className="col-span-4 sm:col-span-2">
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-400 mb-1">
+                            Price (₹) *
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={item.unit_price}
+                            onChange={(e) =>
+                              updateCateringItem(idx, "unit_price", Math.max(0, parseFloat(e.target.value) || 0))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs font-mono text-right focus:outline-none focus:border-amber-600"
+                          />
+                        </div>
+
+                        <div className="col-span-4 sm:col-span-3 flex items-center justify-end gap-2 pb-1">
+                          <div className="text-right">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                              Amount
+                            </div>
+                            <div className="text-xs sm:text-sm font-extrabold font-mono text-stone-900">
+                              {formatCurrency(rowAmount)}
+                            </div>
+                          </div>
+                          {cateringItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeCateringItem(idx)}
+                              className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors"
+                              title="Remove item"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-
-            {selectedCustomerId && (
-              <div className="px-3.5 py-2 rounded-xl bg-stone-50 border border-stone-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600">
-                {loadingSub ? (
-                  <span>Loading customer meal rates...</span>
-                ) : customerSub ? (
-                  <>
-                    <span>
-                      Plan: <strong className="text-stone-900">{customerSub.plan_name}</strong> ({customerSub.billing_type === "fixed_monthly" ? "Fixed Monthly" : "Per Tiffin"})
-                    </span>
-                    <span className="font-mono text-stone-800">
-                      Lunch: ₹{customerSub.lunch_rate} • Dinner: ₹{customerSub.dinner_rate} • Extra: ₹{customerSub.extra_meal_rate}
-                    </span>
-                  </>
-                ) : (
-                  <span>Default Rates: Lunch ₹60 • Dinner ₹60 • Extra ₹70</span>
-                )}
-              </div>
-            )}
-          </div>
+          )}
 
           {/* SECTION A: QUICK TIFFIN BILL (DIRECT ENTRY) */}
           {billingMode === "quick" && (
@@ -797,6 +1153,7 @@ export default function BillingEnginePage() {
                 className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
               >
                 <option value="Daily Tiffin">Daily Tiffin</option>
+                <option value="Catering Order">Catering Order</option>
                 <option value="Tiffin + Catering">Tiffin + Catering</option>
                 <option value="Monthly Subscription">Monthly Subscription</option>
                 <option value="Party Order">Party Order</option>
@@ -810,7 +1167,9 @@ export default function BillingEnginePage() {
               <input
                 type="text"
                 placeholder={
-                  billingMode === "quick"
+                  billingMode === "catering"
+                    ? "e.g. Birthday party / housewarming catering"
+                    : billingMode === "quick"
                     ? "e.g. Tiffin bill for Nov 1 - Nov 15"
                     : "e.g. November tiffin & party order"
                 }
@@ -884,106 +1243,117 @@ export default function BillingEnginePage() {
             </div>
           </div>
 
-          {/* Optional Extra Line Items (e.g. Catering, Sweets, Snacks) */}
-          <div className="pt-2 border-t border-stone-100">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-stone-800">
-                Custom / Catering Line Items (Optional)
-              </span>
-              <button
-                type="button"
-                onClick={addExtraItem}
-                className="text-xs font-semibold text-thuso-600 hover:text-thuso-700 hover:underline"
-              >
-                + Add Item (e.g. Catering, Sweets)
-              </button>
-            </div>
+          {/* Optional Extra Line Items (only shown in Quick / Auto tiffin modes) */}
+          {billingMode !== "catering" && (
+            <div className="pt-2 border-t border-stone-100">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-bold text-stone-800">
+                  Custom / Catering Line Items (Optional)
+                </span>
+                <button
+                  type="button"
+                  onClick={addExtraItem}
+                  className="text-xs font-semibold text-thuso-600 hover:text-thuso-700 hover:underline"
+                >
+                  + Add Item (e.g. Catering, Sweets)
+                </button>
+              </div>
 
-            {extraItems.length > 0 && (
-              <div className="space-y-2 mb-3">
-                {extraItems.map((item, idx) => (
-                  <div key={idx} className="flex flex-wrap items-center gap-2 bg-stone-50 p-2.5 rounded-xl border border-stone-200/70">
-                    <input
-                      type="text"
-                      placeholder="Item name (e.g. Catering Buffet, Sweet Dish)"
-                      value={item.description}
-                      onChange={(e) => updateExtraItem(idx, "description", e.target.value)}
-                      className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs bg-white"
-                    />
-                    <input
-                      type="number"
-                      placeholder="Qty"
-                      min="1"
-                      value={item.quantity}
-                      onChange={(e) => updateExtraItem(idx, "quantity", parseFloat(e.target.value) || 0)}
-                      className="w-16 px-2 py-1.5 rounded-lg border border-stone-200 text-xs bg-white text-center"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Unit (days/pcs/guests)"
-                      value={item.unit}
-                      onChange={(e) => updateExtraItem(idx, "unit", e.target.value)}
-                      className="w-20 px-2 py-1.5 rounded-lg border border-stone-200 text-xs bg-white text-center"
-                    />
-                    <input
-                      type="number"
-                      placeholder="Rate (₹)"
-                      min="0"
-                      value={item.unit_price}
-                      onChange={(e) => updateExtraItem(idx, "unit_price", parseFloat(e.target.value) || 0)}
-                      className="w-20 px-2 py-1.5 rounded-lg border border-stone-200 text-xs bg-white text-right"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeExtraItem(idx)}
-                      className="text-rose-500 hover:text-rose-700 text-xs font-bold px-2 py-1"
-                    >
-                      ✕
-                    </button>
+              {extraItems.length > 0 && (
+                <div className="space-y-2 mb-3">
+                  {extraItems.map((item, idx) => (
+                    <div key={idx} className="flex flex-wrap items-center gap-2 bg-stone-50 p-2.5 rounded-xl border border-stone-200/70">
+                      <input
+                        type="text"
+                        placeholder="Item name (e.g. Catering Buffet, Sweet Dish)"
+                        value={item.description}
+                        onChange={(e) => updateExtraItem(idx, "description", e.target.value)}
+                        className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg border border-stone-200 text-xs bg-white"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Qty"
+                        min="1"
+                        value={item.quantity}
+                        onChange={(e) => updateExtraItem(idx, "quantity", parseFloat(e.target.value) || 0)}
+                        className="w-16 px-2 py-1.5 rounded-lg border border-stone-200 text-xs bg-white text-center"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Unit (days/pcs/guests)"
+                        value={item.unit}
+                        onChange={(e) => updateExtraItem(idx, "unit", e.target.value)}
+                        className="w-20 px-2 py-1.5 rounded-lg border border-stone-200 text-xs bg-white text-center"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Rate (₹)"
+                        min="0"
+                        value={item.unit_price}
+                        onChange={(e) => updateExtraItem(idx, "unit_price", parseFloat(e.target.value) || 0)}
+                        className="w-20 px-2 py-1.5 rounded-lg border border-stone-200 text-xs bg-white text-right"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeExtraItem(idx)}
+                        className="text-rose-500 hover:text-rose-700 text-xs font-bold px-2 py-1"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Live Summary Preview for Quick & Catering Bills, or Billing Principle for Auto Monthly Bill */}
+          {billingMode !== "auto" ? (
+            (() => {
+              const preview = billingMode === "catering" ? cateringPreview : quickPreview;
+              return (
+                <div className="p-4 rounded-2xl bg-[#181c24] text-white space-y-2 text-xs">
+                  <div className="flex items-center justify-between text-[11px] uppercase tracking-wider font-bold text-[#e5a93c] border-b border-stone-700/80 pb-2">
+                    <span>{billingMode === "catering" ? "Catering Bill Preview" : "Quick Bill Preview"}</span>
+                    <span>
+                      {billingMode === "catering"
+                        ? `${cateringPreview.itemCount} Item${cateringPreview.itemCount === 1 ? "" : "s"} (Qty: ${cateringPreview.totalQty})`
+                        : `${quickPreview.totalTiffins} Tiffins`}
+                    </span>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Live Summary Preview for Quick Bill, or Billing Principle for Auto Monthly Bill */}
-          {billingMode === "quick" ? (
-            <div className="p-4 rounded-2xl bg-[#181c24] text-white space-y-2 text-xs">
-              <div className="flex items-center justify-between text-[11px] uppercase tracking-wider font-bold text-[#e5a93c] border-b border-stone-700/80 pb-2">
-                <span>Quick Bill Preview</span>
-                <span>{quickPreview.totalTiffins} Tiffins</span>
-              </div>
-              <div className="flex justify-between text-stone-300">
-                <span>Subtotal (Tiffins + Extra Items)</span>
-                <span className="font-mono font-semibold">{formatCurrency(quickPreview.subtotal)}</span>
-              </div>
-              {discount > 0 && (
-                <div className="flex justify-between text-rose-300">
-                  <span>Discount</span>
-                  <span className="font-mono">-{formatCurrency(discount)}</span>
+                  <div className="flex justify-between text-stone-300">
+                    <span>{billingMode === "catering" ? "Items Subtotal" : "Subtotal (Tiffins + Extra Items)"}</span>
+                    <span className="font-mono font-semibold">{formatCurrency(preview.subtotal)}</span>
+                  </div>
+                  {discount > 0 && (
+                    <div className="flex justify-between text-rose-300">
+                      <span>Discount</span>
+                      <span className="font-mono">-{formatCurrency(discount)}</span>
+                    </div>
+                  )}
+                  {deliveryCharges > 0 && (
+                    <div className="flex justify-between text-stone-300">
+                      <span>Delivery Charges</span>
+                      <span className="font-mono">+{formatCurrency(deliveryCharges)}</span>
+                    </div>
+                  )}
+                  {preview.gstAmt > 0 && (
+                    <div className="flex justify-between text-stone-300">
+                      <span>GST ({gstPercent}%)</span>
+                      <span className="font-mono">+{formatCurrency(preview.gstAmt)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center pt-2 border-t border-stone-700/80 text-sm font-extrabold">
+                    <span className="text-white">Grand Total</span>
+                    <span className="font-mono text-[#e5a93c] text-base">{formatCurrency(preview.grandTotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-stone-400">
+                    <span>Balance Due (after ₹{advancePaid || 0} advance)</span>
+                    <span className="font-mono font-bold text-white">{formatCurrency(preview.balanceDue)}</span>
+                  </div>
                 </div>
-              )}
-              {deliveryCharges > 0 && (
-                <div className="flex justify-between text-stone-300">
-                  <span>Delivery Charges</span>
-                  <span className="font-mono">+{formatCurrency(deliveryCharges)}</span>
-                </div>
-              )}
-              {quickPreview.gstAmt > 0 && (
-                <div className="flex justify-between text-stone-300">
-                  <span>GST ({gstPercent}%)</span>
-                  <span className="font-mono">+{formatCurrency(quickPreview.gstAmt)}</span>
-                </div>
-              )}
-              <div className="flex justify-between items-center pt-2 border-t border-stone-700/80 text-sm font-extrabold">
-                <span className="text-white">Grand Total</span>
-                <span className="font-mono text-[#e5a93c] text-base">{formatCurrency(quickPreview.grandTotal)}</span>
-              </div>
-              <div className="flex justify-between text-[11px] text-stone-400">
-                <span>Balance Due (after ₹{advancePaid || 0} advance)</span>
-                <span className="font-mono font-bold text-white">{formatCurrency(quickPreview.balanceDue)}</span>
-              </div>
-            </div>
+              );
+            })()
           ) : (
             <div className="p-4 rounded-xl bg-stone-50 border border-stone-200/80 text-xs text-stone-600 space-y-1">
               <div className="font-semibold text-stone-800">Billing Principle:</div>
@@ -996,10 +1366,20 @@ export default function BillingEnginePage() {
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              disabled={loading || !selectedCustomerId}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-thuso-600/30 transition-all disabled:opacity-50"
+              disabled={loading || (billingMode !== "catering" && !selectedCustomerId)}
+              className={cn(
+                "inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-white text-xs sm:text-sm font-bold shadow-md transition-all disabled:opacity-50",
+                billingMode === "catering"
+                  ? "bg-amber-600 hover:bg-amber-700 shadow-amber-600/30"
+                  : "bg-thuso-600 hover:bg-thuso-700 shadow-thuso-600/30"
+              )}
             >
-              {billingMode === "quick" ? (
+              {billingMode === "catering" ? (
+                <>
+                  <ChefHat className="w-4 h-4" />
+                  <span>{loading ? "Creating Catering Bill..." : "Generate Catering Bill"}</span>
+                </>
+              ) : billingMode === "quick" ? (
                 <>
                   <Zap className="w-4 h-4" />
                   <span>{loading ? "Creating Quick Bill..." : "Generate Quick Bill"}</span>

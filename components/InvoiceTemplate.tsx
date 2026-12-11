@@ -58,7 +58,11 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
   // Formatted date
   const invoiceDate = formatDate(invoice.created_at);
   const dueDate = formatDate(invoice.due_date);
-  const orderType = invoice.order_type || (invoice.notes?.includes("Catering") ? "Tiffin + Catering" : "Daily Tiffin");
+  const isCatering =
+    invoice.invoice_number?.startsWith("CAT-") ||
+    invoice.order_type?.toLowerCase().includes("catering") ||
+    invoice.notes?.toLowerCase().includes("catering");
+  const orderType = invoice.order_type || (isCatering ? "Catering Order" : "Daily Tiffin");
 
   return (
     <div className="w-full max-w-4xl mx-auto bg-white rounded-2xl overflow-hidden shadow-md border border-stone-200 print:border-none print:shadow-none print:rounded-none text-stone-800">

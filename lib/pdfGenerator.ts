@@ -176,7 +176,12 @@ export function generateInvoicePdfDoc(
   doc.text("Order Type:", col3X, y + 22);
   doc.setFont("helvetica", "bold");
   doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  doc.text(invoice.order_type || "Daily Tiffin", col3X + 26, y + 22);
+  const resolvedOrderType =
+    invoice.order_type ||
+    (invoice.invoice_number?.startsWith("CAT-") || invoice.notes?.toLowerCase().includes("catering")
+      ? "Catering Order"
+      : "Daily Tiffin");
+  doc.text(resolvedOrderType, col3X + 26, y + 22);
 
   doc.setFont("helvetica", "normal");
   doc.setTextColor(stone600.r, stone600.g, stone600.b);
@@ -462,6 +467,11 @@ export function getOnlineBillUrl(invoice: Invoice): string {
 export function formatWhatsAppInvoiceText(invoice: Invoice): string {
   const customerName = invoice.customer?.name || "Customer";
   const onlineBillUrl = getOnlineBillUrl(invoice);
+  const isCatering =
+    invoice.invoice_number?.startsWith("CAT-") ||
+    invoice.order_type?.toLowerCase().includes("catering") ||
+    invoice.notes?.toLowerCase().includes("catering");
+  const resolvedOrderType = invoice.order_type || (isCatering ? "Catering Order" : "Daily Tiffin");
   const itemsText =
     invoice.items && invoice.items.length > 0
       ? invoice.items
@@ -477,11 +487,13 @@ export function formatWhatsAppInvoiceText(invoice: Invoice): string {
     `*Tiffin & Catering Invoice*\n` +
     `═══════════════════════\n` +
     `Hello *${customerName}*,\n` +
-    `Here is your tiffin bill for *${invoice.billing_month}*:\n\n` +
+    (isCatering
+      ? `Here is your catering bill (*${invoice.period_start}*):\n\n`
+      : `Here is your tiffin bill for *${invoice.billing_month}*:\n\n`) +
     `🧾 *Invoice No:* ${invoice.invoice_number}\n` +
-    `📅 *Billing Month:* ${invoice.billing_month}\n` +
-    `🍽 *Order Type:* ${invoice.order_type || "Daily Tiffin"}\n\n` +
-    `*Meal Breakdown:*\n` +
+    `📅 *Billing Period:* ${isCatering ? invoice.period_start : invoice.billing_month}\n` +
+    `🍽 *Order Type:* ${resolvedOrderType}\n\n` +
+    `*${isCatering ? "Items Breakdown" : "Meal Breakdown"}:*\n` +
     `${itemsText}\n` +
     `───────────────────────\n` +
     `💰 *Total Amount:* ₹${invoice.total_amount}\n` +
