@@ -15,6 +15,80 @@ export function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
+export function formatAmountFixed(amount: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(amount) || 0);
+}
+
+export function formatBillingMonthLabel(billingMonth?: string): string {
+  if (!billingMonth) return "";
+  const [y, m] = billingMonth.split("-");
+  if (!y || !m) return billingMonth;
+  const date = new Date(Number(y), Number(m) - 1, 1);
+  if (isNaN(date.getTime())) return billingMonth;
+  return new Intl.DateTimeFormat("en-IN", {
+    month: "long",
+    year: "numeric",
+  }).format(date);
+}
+
+export function formatPhoneDisplay(phone?: string): string {
+  if (!phone) return "—";
+  const digits = phone.replace(/[^0-9]/g, "");
+  if (digits.length >= 10) {
+    const ten = digits.slice(-10);
+    return `${ten.slice(0, 5)} ${ten.slice(5)}`;
+  }
+  return phone;
+}
+
+export function amountToIndianWords(amount: number): string {
+  const num = Math.max(0, Number(amount) || 0);
+  const rupees = Math.floor(num);
+  const paise = Math.round((num - rupees) * 100);
+
+  const ones = [
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    "Seventeen", "Eighteen", "Nineteen",
+  ];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+  const twoDigits = (n: number): string => {
+    if (n === 0) return "";
+    if (n < 20) return ones[n];
+    return `${tens[Math.floor(n / 10)]}${n % 10 ? " " + ones[n % 10] : ""}`;
+  };
+
+  const integerToWords = (n: number): string => {
+    if (n === 0) return "Zero";
+    const parts: string[] = [];
+    const crore = Math.floor(n / 10000000);
+    n %= 10000000;
+    const lakh = Math.floor(n / 100000);
+    n %= 100000;
+    const thousand = Math.floor(n / 1000);
+    n %= 1000;
+    const hundred = Math.floor(n / 100);
+    n %= 100;
+
+    if (crore > 0) parts.push(`${integerToWords(crore)} Crore`);
+    if (lakh > 0) parts.push(`${twoDigits(lakh)} Lakh`);
+    if (thousand > 0) parts.push(`${twoDigits(thousand)} Thousand`);
+    if (hundred > 0) parts.push(`${ones[hundred]} Hundred`);
+    if (n > 0) parts.push(twoDigits(n));
+    return parts.join(" ").trim();
+  };
+
+  const rupeePart = `${integerToWords(rupees)} Rupees`;
+  if (paise > 0) {
+    return `${rupeePart} and ${twoDigits(paise)} Paise Only`;
+  }
+  return `${rupeePart} Only`;
+}
+
 export function formatDate(dateString: string | Date): string {
   if (!dateString) return "";
   const date = typeof dateString === "string" ? new Date(dateString) : dateString;
