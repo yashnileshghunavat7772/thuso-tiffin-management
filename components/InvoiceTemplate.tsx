@@ -8,6 +8,7 @@ import {
   formatBillingMonthLabel,
   formatPhoneDisplay,
   amountToIndianWords,
+  resolveBillPhones,
   cn,
 } from "@/lib/utils";
 
@@ -22,10 +23,8 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
   // Business info fallback to official template data
   const businessName = settings?.business_name || "Thuso – Rakhi's Kitchen";
   const tagline = settings?.tagline || "Fresh, Pure & Nutritious Homemade Meals Daily";
-  const primaryPhone = settings?.phone || "7875732006";
-  const altPhone = settings?.alternate_phone || "7385843281";
+  const { primaryPhone, altPhone, upiPhone, whatsappSharePhone } = resolveBillPhones(settings);
   const phones = altPhone ? `Mob: ${primaryPhone}  |  ${altPhone}` : `Mob: ${primaryPhone}`;
-  const upiPhone = settings?.upi_id || primaryPhone;
   const acName = settings?.account_name || "Rakhi (Thuso Kitchen)";
 
   const rawItems = invoice.items && invoice.items.length > 0 ? invoice.items : [];
@@ -286,7 +285,7 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
             </div>
             <div className="text-xs text-[#6E685F] pt-3">
               <div>Share the payment screenshot on WhatsApp:</div>
-              <div className="font-bold text-stone-900 mt-0.5">+91 {upiPhone}</div>
+              <div className="font-bold text-stone-900 mt-0.5">{whatsappSharePhone}</div>
             </div>
           </div>
 

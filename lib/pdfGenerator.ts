@@ -6,6 +6,7 @@ import {
   formatBillingMonthLabel,
   formatPhoneDisplay,
   amountToIndianWords,
+  resolveBillPhones,
 } from "./utils";
 import { THUSO_LOGO_DATA_URL } from "./logoBase64";
 
@@ -234,8 +235,7 @@ export function generateInvoicePdfDoc(
     { align: "right" }
   );
 
-  const primaryPhone = settings?.phone || "7875732006";
-  const altPhone = settings?.alternate_phone || "7385843281";
+  const { primaryPhone, altPhone, upiPhone, whatsappSharePhone } = resolveBillPhones(settings);
   const mobLine = altPhone ? `Mob: ${primaryPhone}  |  ${altPhone}` : `Mob: ${primaryPhone}`;
 
   doc.setFont("helvetica", "bold");
@@ -493,7 +493,6 @@ export function generateInvoicePdfDoc(
   }
 
   // 5. OPEN SPLIT SECTION: PAY VIA UPI (LEFT) + FINANCIAL SUMMARY & BALANCE DUE (RIGHT)
-  const upiPhone = settings?.upi_id || "7875732006";
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.4);
   doc.setTextColor(labelGoldBrown.r, labelGoldBrown.g, labelGoldBrown.b);
@@ -520,7 +519,7 @@ export function generateInvoicePdfDoc(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.2);
   doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  doc.text(`+91 ${upiPhone}`, margin, y + 30.8);
+  doc.text(whatsappSharePhone, margin, y + 30.8);
 
   // Right Side Summary Rows + Divider + Balance Due
   const sumLeftX = margin + 96;

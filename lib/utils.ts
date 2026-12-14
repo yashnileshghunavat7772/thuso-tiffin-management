@@ -281,3 +281,51 @@ export function getPaymentMethodLabel(method: string): string {
       return "Other";
   }
 }
+
+/**
+ * Resolves the sanitized business contact and UPI payment phone numbers shown on bills.
+ * Falls back to official Thuso numbers when placeholder values or missing fields are present.
+ */
+export function resolveBillPhones(settings?: {
+  phone?: string | null;
+  alternate_phone?: string | null;
+  upi_id?: string | null;
+} | null): {
+  primaryPhone: string;
+  altPhone: string;
+  upiPhone: string;
+  whatsappSharePhone: string;
+} {
+  const isPlaceholder = (val?: string | null) => {
+    const digits = String(val || "").replace(/[^0-9]/g, "");
+    return !digits || digits.includes("9876543210");
+  };
+
+  const cleanIndian10 = (val: string) => {
+    const digits = val.replace(/[^0-9]/g, "");
+    if (digits.length >= 10) return digits.slice(-10);
+    return val.trim();
+  };
+
+  const primaryPhone = isPlaceholder(settings?.phone)
+    ? "7875732006"
+    : cleanIndian10(String(settings?.phone));
+
+  const altPhone = isPlaceholder(settings?.alternate_phone)
+    ? "7385843281"
+    : cleanIndian10(String(settings?.alternate_phone));
+
+  const rawUpi = String(settings?.upi_id || "").trim();
+  const upiPhone =
+    !rawUpi || isPlaceholder(rawUpi)
+      ? "7875732006"
+      : rawUpi.includes("@")
+      ? rawUpi
+      : cleanIndian10(rawUpi);
+
+  const whatsappSharePhone = upiPhone.includes("@")
+    ? `+91 ${primaryPhone}`
+    : `+91 ${upiPhone}`;
+
+  return { primaryPhone, altPhone, upiPhone, whatsappSharePhone };
+}

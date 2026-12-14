@@ -178,7 +178,7 @@ export async function getBusinessSettings(): Promise<BusinessSettings> {
         id: crypto.randomUUID(),
         business_name: "Thuso Tiffin Services",
         tagline: "Fresh, Pure & Nutritious Homemade Meals Daily",
-        phone: "+91 78757 32006",
+        phone: "7875732006",
         email: "care@thusotiffin.com",
         address: "Pune, Maharashtra",
         gst_number: "27AABCU9603R1ZM",
