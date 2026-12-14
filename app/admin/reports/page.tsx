@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { formatCurrency, formatDate, getTodayDateIST, cn } from "@/lib/utils";
 import { downloadWorkbookXlsx, ExcelSheetData } from "@/lib/excelGenerator";
+import { useFeedback } from "@/components/ui/FeedbackProvider";
 
 type DetailTab = "customers" | "daily" | "invoices" | "payments";
 
@@ -180,6 +181,7 @@ function buildMonthlyExcelSheets(report: any): ExcelSheetData[] {
 }
 
 export default function ReportsPage() {
+  const { toast } = useFeedback();
   const currentMonthKey = getTodayDateIST().slice(0, 7);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
   const [report, setReport] = useState<any>(null);
@@ -187,12 +189,10 @@ export default function ReportsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [downloadingMonth, setDownloadingMonth] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>("customers");
-  const [toast, setToast] = useState<string | null>(null);
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>("");
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+  const showToast = (msg: string, variant: "success" | "error" | "info" = "success") => {
+    toast(msg, variant);
   };
 
   const fetchReport = useCallback(
@@ -272,12 +272,6 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6 pb-12">
-      {toast && (
-        <div className="fixed top-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-stone-700">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toast}</span>
-        </div>
-      )}
 
       {/* Header + Real-Time Status + Quick Controls */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -429,6 +423,88 @@ export default function ReportsPage() {
           </div>
         </div>
       </div>
+
+      {/* Multi-Month Tiffins & Revenue Visual Comparison Chart */}
+      {monthsOverview.length > 0 && (() => {
+        const chronological = [...monthsOverview].sort((a, b) =>
+          String(a.monthKey).localeCompare(String(b.monthKey))
+        );
+        const maxTiffins = Math.max(1, ...chronological.map((m) => Number(m.totalTiffins || 0)));
+        const maxRev = Math.max(
+          1,
+          ...chronological.map((m) => Math.max(Number(m.liveTiffinValue || 0), Number(m.totalBilledRevenue || 0)))
+        );
+        return (
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-5 shadow-2xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-amber-600" />
+                  <span>Multi-Month Tiffin Volume &amp; Revenue Trend</span>
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Click any month bar to inspect its breakdown — click the statement card below to export .xlsx.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-[10px] font-semibold text-stone-500">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#181C24]" /> Tiffins
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" /> Billed + Value
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 items-end pt-2">
+              {chronological.map((m) => {
+                const tiffPct = Math.max(8, Math.round((Number(m.totalTiffins || 0) / maxTiffins) * 100));
+                const revVal = Math.max(Number(m.liveTiffinValue || 0), Number(m.totalBilledRevenue || 0));
+                const revPct = Math.max(8, Math.round((revVal / maxRev) * 100));
+                const isSelected = m.monthKey === selectedMonth;
+                return (
+                  <button
+                    key={m.monthKey}
+                    type="button"
+                    onClick={() => setSelectedMonth(m.monthKey)}
+                    className={cn(
+                      "flex flex-col items-center gap-1.5 p-2.5 rounded-xl border transition-all cursor-pointer",
+                      isSelected
+                        ? "border-amber-500 bg-amber-50/40"
+                        : "border-stone-200/80 hover:border-stone-300 bg-stone-50/30"
+                    )}
+                  >
+                    <div className="flex items-end justify-center gap-1.5 h-24 w-full px-2">
+                      <div className="flex-1 bg-stone-100 rounded-md h-full flex items-end overflow-hidden">
+                        <div
+                          className="w-full bg-[#181C24] rounded-t-md transition-all duration-300"
+                          style={{ height: `${tiffPct}%` }}
+                          title={`${m.totalTiffins} tiffins`}
+                        />
+                      </div>
+                      <div className="flex-1 bg-stone-100 rounded-md h-full flex items-end overflow-hidden">
+                        <div
+                          className="w-full bg-amber-500 rounded-t-md transition-all duration-300"
+                          style={{ height: `${revPct}%` }}
+                          title={formatCurrency(revVal)}
+                        />
+                      </div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-[11px] font-extrabold text-stone-900 truncate">
+                        {m.monthLabel}
+                      </div>
+                      <div className="text-[10px] text-stone-500 font-semibold tabular-nums">
+                        {m.totalTiffins} tiffins • {formatCurrency(revVal)}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Clickable Monthly Statement Cards -> Downloads Full-Month Excel */}
       <div className="bg-white border border-stone-200/90 rounded-2xl p-5 shadow-2xs space-y-3.5">

@@ -24,12 +24,13 @@ import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 import EditInvoiceModal from "@/components/EditInvoiceModal";
 import RazorpayCheckoutButton from "@/components/RazorpayCheckoutButton";
 import {
-  shareInvoiceWhatsAppText,
-  shareInvoiceWhatsAppPdf,
   downloadInvoicePdf,
 } from "@/lib/pdfGenerator";
+import { useFeedback } from "@/components/ui/FeedbackProvider";
+import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
 export default function InvoiceDetailPage() {
+  const { toast } = useFeedback();
   const params = useParams();
   const router = useRouter();
   const invoiceId = params.id as string;
@@ -43,13 +44,11 @@ export default function InvoiceDetailPage() {
   const [payTxnId, setPayTxnId] = useState<string>("");
   const [payNotes, setPayNotes] = useState<string>("");
   const [savingPayment, setSavingPayment] = useState(false);
-  const [sharingPdf, setSharingPdf] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
 
   const fetchInvoice = async () => {
     setLoading(true);
@@ -78,6 +77,18 @@ export default function InvoiceDetailPage() {
     if (invoiceId) fetchInvoice();
   }, [invoiceId]);
 
+  useEffect(() => {
+    if (!payModalOpen && !deleteModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPayModalOpen(false);
+        setDeleteModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [payModalOpen, deleteModalOpen]);
+
   const handlePrint = () => {
     window.print();
   };
@@ -97,8 +108,7 @@ export default function InvoiceDetailPage() {
   const handleDownloadPdf = () => {
     if (!invoice) return;
     const name = downloadInvoicePdf(invoice, settings);
-    setToast(`Downloaded ${name}`);
-    setTimeout(() => setToast(null), 3000);
+    toast(`Downloaded ${name}`, "success");
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -122,19 +132,27 @@ export default function InvoiceDetailPage() {
 
       if (res.ok) {
         setPayModalOpen(false);
-        setToast("Payment recorded successfully!");
-        setTimeout(() => setToast(null), 3000);
+        toast("Payment recorded successfully!", "success");
         fetchInvoice();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast(err.error || "Failed to record payment.", "error");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      toast(err.message || "Error recording payment.", "error");
     } finally {
       setSavingPayment(false);
     }
   };
 
   if (loading) {
-    return <div className="py-20 text-center text-xs text-stone-400">Loading invoice document...</div>;
+    return (
+      <div className="max-w-4xl mx-auto space-y-6">
+        <div className="h-8 w-44 rounded-lg bg-stone-200 animate-pulse" />
+        <CardsListSkeleton count={2} />
+      </div>
+    );
   }
 
   if (!invoice) {
@@ -151,14 +169,6 @@ export default function InvoiceDetailPage() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      {/* Toast */}
-      {toast && (
-        <div className="fixed top-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-stone-700">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{toast}</span>
-        </div>
-      )}
-
       {/* Action Bar (hidden on print) */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <Link
@@ -183,12 +193,11 @@ export default function InvoiceDetailPage() {
           {/* Option 2: WhatsApp PDF */}
           <button
             onClick={handleSharePdf}
-            disabled={sharingPdf}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#181c24] hover:bg-black text-[#e5a93c] border border-stone-800 text-xs font-bold transition-all shadow-xs disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#181c24] hover:bg-black text-[#e5a93c] border border-stone-800 text-xs font-bold transition-all shadow-xs"
             title="Share official invoice PDF on WhatsApp"
           >
             <FileText className="w-3.5 h-3.5 text-[#e5a93c]" />
-            <span>{sharingPdf ? "Preparing..." : "WhatsApp PDF"}</span>
+            <span>WhatsApp PDF</span>
           </button>
 
           {/* Download PDF file */}
@@ -213,7 +222,7 @@ export default function InvoiceDetailPage() {
                 customerEmail={invoice.customer?.email}
                 buttonText="Pay with Razorpay"
                 onSuccess={() => {
-                  setToast("Payment successful! Balance updated.");
+                  toast("Payment successful! Balance updated.", "success");
                   fetchInvoice();
                 }}
               />
@@ -260,8 +269,14 @@ export default function InvoiceDetailPage() {
 
       {/* Record Payment Modal */}
       {payModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div
+          onClick={() => setPayModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4"
+          >
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-stone-900 text-base">Record Customer Payment</h3>
               <button onClick={() => setPayModalOpen(false)} className="text-stone-400 hover:text-stone-600">
@@ -354,10 +369,7 @@ export default function InvoiceDetailPage() {
         invoice={invoice}
         initialMode={shareModalMode}
         settings={settings}
-        onNotify={(msg) => {
-          setToast(msg);
-          setTimeout(() => setToast(null), 5000);
-        }}
+        onNotify={(msg) => toast(msg, "success")}
       />
 
       <EditInvoiceModal
@@ -365,15 +377,18 @@ export default function InvoiceDetailPage() {
         onClose={() => setEditModalOpen(false)}
         invoice={invoice}
         onSaved={(updated) => setInvoice(updated)}
-        onNotify={(msg) => {
-          setToast(msg);
-          setTimeout(() => setToast(null), 5000);
-        }}
+        onNotify={(msg) => toast(msg, "success")}
       />
 
       {deleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-sm p-5 space-y-4">
+        <div
+          onClick={() => setDeleteModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-sm p-5 space-y-4"
+          >
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -405,10 +420,11 @@ export default function InvoiceDetailPage() {
                       method: "DELETE",
                     });
                     if (res.ok) {
+                      toast("Invoice deleted permanently.", "success");
                       router.push("/admin/invoices");
                     } else {
                       const err = await res.json().catch(() => ({}));
-                      setToast(err.error || "Failed to delete invoice");
+                      toast(err.error || "Failed to delete invoice", "error");
                       setDeleteModalOpen(false);
                     }
                   } finally {

@@ -18,11 +18,12 @@ import {
   EyeOff,
 } from "lucide-react";
 import { Customer, Subscription } from "@/types";
-import { formatDate, formatCurrency } from "@/lib/utils";
+import { formatDate, formatCurrency, cn } from "@/lib/utils";
+import { useResolvedCustomerId } from "@/lib/useResolvedCustomerId";
+import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
 export default function CustomerProfileViewPage() {
-  const searchParams = useSearchParams();
-  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
+  const { customerId, resolving } = useResolvedCustomerId();
 
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -37,55 +38,29 @@ export default function CustomerProfileViewPage() {
   const [passError, setPassError] = useState<string | null>(null);
   const [passSuccess, setPassSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    const custParam = searchParams.get("customer");
-    if (custParam) {
-      setCustomerId(custParam);
-      return;
-    }
-    try {
-      const stored = localStorage.getItem("thuso_session");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.customerId) {
-          setCustomerId(parsed.customerId);
-          return;
-        }
-      }
-    } catch {}
-    fetch("/api/customers")
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setCustomerId(data[0].id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch(() => setLoading(false));
-  }, [searchParams]);
-
   const fetchProfile = () => {
     if (!customerId) {
       setLoading(false);
       return;
     }
     setLoading(true);
-    fetch(`/api/customers/${customerId}`)
-      .then((res) => res.json())
+    fetch(`/api/customers/${customerId}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        setCustomer(data.customer);
-        setSubscription(data.subscription);
+        setCustomer(data?.customer || null);
+        setSubscription(data?.subscription || null);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    if (customerId) {
+    if (!resolving && customerId) {
       fetchProfile();
+    } else if (!resolving) {
+      setLoading(false);
     }
-  }, [customerId]);
+  }, [customerId, resolving]);
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,9 +106,27 @@ export default function CustomerProfileViewPage() {
     }
   };
 
-  if (loading) {
-    return <div className="py-20 text-center text-xs text-stone-400">Loading your profile...</div>;
+  if (loading || resolving) {
+    return (
+      <div className="max-w-4xl mx-auto">
+        <CardsListSkeleton count={3} />
+      </div>
+    );
   }
+
+  if (!customer) {
+    return (
+      <div className="max-w-md mx-auto bg-white border border-stone-200 rounded-2xl p-8 text-center space-y-2">
+        <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
+        <h2 className="text-base font-bold text-stone-900">Profile Not Found</h2>
+        <p className="text-xs text-stone-500">
+          Please sign in with your registered mobile number to view your subscriber profile.
+        </p>
+      </div>
+    );
+  }
+
+  const custStatus = (customer.status || "active").toLowerCase();
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -152,8 +145,17 @@ export default function CustomerProfileViewPage() {
               <User className="w-4 h-4 text-amber-500" />
               <span>Subscriber Profile</span>
             </h2>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-              ACTIVE SUBSCRIBER
+            <span
+              className={cn(
+                "text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border",
+                custStatus === "active"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : custStatus === "paused"
+                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                    : "bg-stone-100 text-stone-600 border-stone-200"
+              )}
+            >
+              {custStatus} subscriber
             </span>
           </div>
 

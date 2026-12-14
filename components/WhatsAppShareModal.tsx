@@ -49,12 +49,23 @@ export default function WhatsAppShareModal({
   const [sharingPdf, setSharingPdf] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setMode(initialMode);
+      setPhoneError(null);
     }
   }, [initialMode, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !invoice) return null;
 
@@ -100,9 +111,10 @@ export default function WhatsAppShareModal({
     if (e) e.preventDefault();
     const cleanCustom = customPhone.replace(/[^0-9]/g, "");
     if (!cleanCustom || cleanCustom.length < 10) {
-      alert("Please enter a valid 10-digit mobile number.");
+      setPhoneError("Please enter a valid 10-digit mobile number.");
       return;
     }
+    setPhoneError(null);
 
     if (mode === "text") {
       shareInvoiceWhatsAppText(invoice, cleanCustom);
@@ -132,8 +144,14 @@ export default function WhatsAppShareModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl border border-stone-200 shadow-2xl max-w-lg w-full overflow-hidden flex flex-col max-h-[90vh]">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-3xl border border-stone-200 shadow-2xl max-w-lg w-full overflow-hidden flex flex-col max-h-[90vh]"
+      >
         {/* Modal Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between bg-emerald-50/50">
           <div className="flex items-center gap-2.5">
@@ -301,6 +319,9 @@ export default function WhatsAppShareModal({
                     <span>Send</span>
                   </button>
                 </div>
+                {phoneError && (
+                  <p className="text-[11px] font-semibold text-rose-600">{phoneError}</p>
+                )}
               </form>
 
               {/* General WhatsApp Share (no number) */}

@@ -1,16 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { changeCustomerPassword } from "@/lib/data/store";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
+    const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+    const session = await verifySessionToken(token);
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized: Please sign in first." }, { status: 401 });
+    }
+
     const { customerId, oldPassword, newPassword } = await request.json();
 
     if (!customerId || !newPassword) {
       return NextResponse.json(
         { error: "Customer ID and new password are required" },
         { status: 400 }
+      );
+    }
+
+    if (session.role !== "admin" && session.customerId !== customerId) {
+      return NextResponse.json(
+        { error: "Forbidden: You can only update your own password." },
+        { status: 403 }
       );
     }
 

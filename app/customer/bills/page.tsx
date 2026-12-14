@@ -2,130 +2,135 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
-import Link from "next/link";
-import { Receipt, Eye, CreditCard, CheckCircle2, Download, X } from "lucide-react";
-import { Invoice } from "@/types";
-import { formatCurrency, formatDate, getInvoiceStatusDetails, cn } from "@/lib/utils";
+import { Receipt, Eye, Download, X } from "lucide-react";
+import { BusinessSettings, Invoice } from "@/types";
+import { formatCurrency, getInvoiceStatusDetails, cn } from "@/lib/utils";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import InvoiceTemplate from "@/components/InvoiceTemplate";
 import RazorpayCheckoutButton from "@/components/RazorpayCheckoutButton";
+import { useResolvedCustomerId } from "@/lib/useResolvedCustomerId";
+import { useFeedback } from "@/components/ui/FeedbackProvider";
+import { TableRowsSkeleton } from "@/components/ui/Skeleton";
 
 export default function CustomerBillsPage() {
   const searchParams = useSearchParams();
-  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
+  const { customerId, resolving } = useResolvedCustomerId();
+  const { toast } = useFeedback();
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewInvoice, setViewInvoice] = useState<Invoice | null>(null);
 
-  useEffect(() => {
-    const custParam = searchParams.get("customer");
-    if (custParam) {
-      setCustomerId(custParam);
-      return;
-    }
-    try {
-      const stored = localStorage.getItem("thuso_session");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.customerId) {
-          setCustomerId(parsed.customerId);
-          return;
-        }
-      }
-    } catch {}
-    fetch("/api/customers")
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setCustomerId(data[0].id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch(() => setLoading(false));
-  }, [searchParams]);
-
-  useEffect(() => {
+  const loadBills = useCallback(async () => {
     if (!customerId) {
       setLoading(false);
       return;
     }
-    const invoiceParam = searchParams.get("invoice");
-    fetch(`/api/invoices?customerId=${customerId}`)
-      .then((res) => res.json())
-      .then((data) => {
-        const list: Invoice[] = Array.isArray(data) ? data : [];
-        setInvoices(list);
-        if (invoiceParam && list.length > 0) {
-          const matched = list.find((inv) => inv.id === invoiceParam);
-          if (matched) {
-            setViewInvoice(matched);
-          }
-        }
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+    setLoading(true);
+    try {
+      const invoiceParam = searchParams.get("invoice");
+      const [invRes, setRes] = await Promise.all([
+        fetch(`/api/invoices?customerId=${customerId}`, { cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }).catch(() => null),
+      ]);
+      const data = invRes.ok ? await invRes.json() : [];
+      const list: Invoice[] = Array.isArray(data) ? data : [];
+      setInvoices(list);
+      if (setRes && setRes.ok) {
+        setSettings(await setRes.json());
+      }
+      if (invoiceParam && list.length > 0) {
+        const matched = list.find((inv) => inv.id === invoiceParam);
+        if (matched) setViewInvoice(matched);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
   }, [customerId, searchParams]);
+
+  useEffect(() => {
+    if (!resolving) loadBills();
+  }, [resolving, loadBills]);
+
+  useEffect(() => {
+    if (!viewInvoice) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewInvoice(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [viewInvoice]);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900">Invoices & Monthly Bills</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-stone-900">
+          Invoices &amp; Monthly Bills
+        </h1>
         <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
-          View current and past monthly tiffin statements, itemized charges, and payment receipts.
+          View current and past meal statements, itemized charges, and payment receipts.
         </p>
       </div>
 
-      <div className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-stone-50/90 border-b border-stone-200 text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                <th className="py-3 px-4">Invoice #</th>
-                <th className="py-3 px-4">Month</th>
-                <th className="py-3 px-4">Total Amount</th>
-                <th className="py-3 px-4">Paid</th>
-                <th className="py-3 px-4">Balance Due</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">View PDF</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-stone-400">
-                    Loading your bills...
-                  </td>
+      {loading || resolving ? (
+        <TableRowsSkeleton rows={5} cols={7} />
+      ) : invoices.length === 0 ? (
+        <div className="bg-white border border-dashed border-stone-300 rounded-2xl p-10 text-center space-y-2">
+          <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+            <Receipt className="w-5 h-5" />
+          </div>
+          <h3 className="text-sm font-bold text-stone-900">No bills issued yet</h3>
+          <p className="text-xs text-stone-500">
+            Your monthly tiffin and catering invoices will appear here once generated by the kitchen.
+          </p>
+        </div>
+      ) : (
+        <div className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-stone-50/90 border-b border-stone-200 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                  <th className="py-3 px-4">Invoice #</th>
+                  <th className="py-3 px-4">Month</th>
+                  <th className="py-3 px-4">Total Amount</th>
+                  <th className="py-3 px-4">Paid</th>
+                  <th className="py-3 px-4">Balance Due</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
-              ) : invoices.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-stone-500">
-                    No bills generated yet for your account.
-                  </td>
-                </tr>
-              ) : (
-                invoices.map((inv) => {
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {invoices.map((inv) => {
                   const status = getInvoiceStatusDetails(inv.status);
                   return (
                     <tr key={inv.id} className="hover:bg-stone-50/60">
                       <td className="py-3.5 px-4 font-mono font-bold text-stone-900">
                         {inv.invoice_number}
                       </td>
-                      <td className="py-3.5 px-4 font-semibold text-stone-700">{inv.billing_month}</td>
-                      <td className="py-3.5 px-4 font-bold text-stone-900">
+                      <td className="py-3.5 px-4 font-semibold text-stone-700">
+                        {inv.billing_month}
+                      </td>
+                      <td className="py-3.5 px-4 font-bold text-stone-900 tabular-nums">
                         {formatCurrency(inv.total_amount)}
                       </td>
-                      <td className="py-3.5 px-4 font-semibold text-emerald-700">
+                      <td className="py-3.5 px-4 font-semibold text-emerald-700 tabular-nums">
                         {formatCurrency(inv.paid_amount)}
                       </td>
-                      <td className="py-3.5 px-4 font-bold text-rose-600">
+                      <td className="py-3.5 px-4 font-bold text-rose-600 tabular-nums">
                         {formatCurrency(inv.balance_due)}
                       </td>
                       <td className="py-3.5 px-4">
-                        <span className={cn("px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border", status.color)}>
+                        <span
+                          className={cn(
+                            "px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase border",
+                            status.color
+                          )}
+                        >
                           {status.label}
                         </span>
                       </td>
@@ -143,14 +148,14 @@ export default function CustomerBillsPage() {
                               buttonText="Pay Now"
                               className="py-1 px-2.5 text-[11px]"
                               onSuccess={() => {
-                                alert("Payment successful! Your meal bill has been marked paid.");
-                                window.location.reload();
+                                toast("Payment successful! Your meal bill has been marked paid.");
+                                loadBills();
                               }}
                             />
                           )}
                           <button
                             type="button"
-                            onClick={() => downloadInvoicePdf(inv)}
+                            onClick={() => downloadInvoicePdf(inv, settings)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors"
                             title="Download PDF Invoice"
                           >
@@ -160,7 +165,7 @@ export default function CustomerBillsPage() {
                           <button
                             type="button"
                             onClick={() => setViewInvoice(inv)}
-                            className="font-semibold text-thuso-600 hover:text-thuso-700 hover:underline inline-flex items-center gap-1 text-xs"
+                            className="font-semibold text-amber-700 hover:text-amber-800 hover:underline inline-flex items-center gap-1 text-xs"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>View</span>
@@ -169,19 +174,26 @@ export default function CustomerBillsPage() {
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Customer-Safe Invoice Modal */}
       {viewInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-stone-200 flex flex-col">
-            {/* Modal Header */}
-            <div className="sticky top-0 z-10 bg-white border-b border-stone-100 px-5 py-4 flex items-center justify-between">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setViewInvoice(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-stone-200 flex flex-col"
+          >
+            <div className="sticky top-0 z-10 bg-white border-b border-stone-100 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-stone-900">
                   Invoice {viewInvoice.invoice_number}
@@ -203,15 +215,16 @@ export default function CustomerBillsPage() {
                     customerEmail={viewInvoice.customer?.email}
                     buttonText={`Pay ₹${viewInvoice.balance_due}`}
                     onSuccess={() => {
-                      alert("Payment successful! Your meal bill has been marked paid.");
-                      window.location.reload();
+                      toast("Payment successful! Your meal bill has been marked paid.");
+                      setViewInvoice(null);
+                      loadBills();
                     }}
                   />
                 )}
                 <button
                   type="button"
-                  onClick={() => downloadInvoicePdf(viewInvoice)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white text-xs font-bold transition-all shadow-2xs"
+                  onClick={() => downloadInvoicePdf(viewInvoice, settings)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-2xs"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download PDF</span>
@@ -226,9 +239,8 @@ export default function CustomerBillsPage() {
               </div>
             </div>
 
-            {/* Modal Body */}
             <div className="p-4 sm:p-6 flex-1">
-              <InvoiceTemplate invoice={viewInvoice} />
+              <InvoiceTemplate invoice={viewInvoice} settings={settings} />
             </div>
           </div>
         </div>

@@ -1,37 +1,104 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 
-export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+export async function middleware(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
+  const method = request.method.toUpperCase();
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const session = await verifySessionToken(token);
 
-  // Protect all /admin routes
+  // 1. Protect all /admin UI routes
   if (pathname.startsWith("/admin")) {
-    const sessionCookie = request.cookies.get("thuso_session");
-
-    if (!sessionCookie || !sessionCookie.value) {
+    if (!session || session.role !== "admin") {
+      if (session?.role === "customer" && session.customerId) {
+        return NextResponse.redirect(
+          new URL(`/customer/dashboard?customer=${session.customerId}`, request.url)
+        );
+      }
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("redirect", pathname);
       return NextResponse.redirect(loginUrl);
     }
+    return NextResponse.next();
+  }
 
-    try {
-      const session = JSON.parse(sessionCookie.value);
-      if (!session || session.role !== "admin") {
-        // If logged in as customer, redirect to customer dashboard
-        if (session?.role === "customer" && session?.customerId) {
-          return NextResponse.redirect(
-            new URL(`/customer/dashboard?customer=${session.customerId}`, request.url)
-          );
-        }
-        // Otherwise redirect to login
-        const loginUrl = new URL("/login", request.url);
-        loginUrl.searchParams.set("redirect", pathname);
-        return NextResponse.redirect(loginUrl);
+  // 2. Protect Admin-only & sensitive /api/* routes
+  if (pathname.startsWith("/api")) {
+    // Public auth & session endpoints
+    if (
+      pathname === "/api/auth/login" ||
+      pathname === "/api/auth/logout" ||
+      pathname === "/api/auth/me"
+    ) {
+      return NextResponse.next();
+    }
+
+    const isAdmin = session?.role === "admin";
+
+    // Strictly Admin-only routes
+    const adminOnlyPrefixes = [
+      "/api/database",
+      "/api/reports",
+      "/api/catering",
+      "/api/dashboard",
+      "/api/deliveries",
+    ];
+    if (adminOnlyPrefixes.some((p) => pathname.startsWith(p))) {
+      if (!isAdmin) {
+        return NextResponse.json({ error: "Unauthorized: Admin access required" }, { status: 401 });
       }
-    } catch {
-      const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("redirect", pathname);
-      return NextResponse.redirect(loginUrl);
+      return NextResponse.next();
+    }
+
+    // Settings: GET is public read (for invoice/UPI details), mutations are Admin-only
+    if (pathname.startsWith("/api/settings") && method !== "GET") {
+      if (!isAdmin) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      return NextResponse.next();
+    }
+
+    // Customers list (/api/customers) is Admin-only; single customer GET is allowed for bill/portal links, PATCH/DELETE Admin-only
+    if (pathname === "/api/customers") {
+      if (!isAdmin) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      return NextResponse.next();
+    }
+    if (pathname.startsWith("/api/customers/") && method !== "GET") {
+      if (!isAdmin) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      return NextResponse.next();
+    }
+
+    // Invoices: full list or mutations are Admin-only; single-customer or single-invoice GET allowed for shared bill links
+    if (pathname === "/api/invoices") {
+      const hasCustomerId = Boolean(searchParams.get("customerId"));
+      if (method !== "GET" || (!hasCustomerId && !isAdmin)) {
+        if (!isAdmin) {
+          return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+      }
+      return NextResponse.next();
+    }
+    if (pathname.startsWith("/api/invoices/") && method !== "GET") {
+      if (!isAdmin) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      return NextResponse.next();
+    }
+
+    // Payments: full list or offline recording are Admin-only; customer-filtered GET allowed
+    if (pathname === "/api/payments") {
+      const hasCustomerId = Boolean(searchParams.get("customerId"));
+      if (method !== "GET" || (!hasCustomerId && !isAdmin)) {
+        if (!isAdmin) {
+          return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+      }
+      return NextResponse.next();
     }
   }
 
@@ -39,5 +106,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/api/:path*"],
 };

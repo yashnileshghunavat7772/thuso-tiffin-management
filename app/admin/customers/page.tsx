@@ -18,17 +18,27 @@ import {
 } from "lucide-react";
 import { Customer } from "@/types";
 import { formatDate, cn } from "@/lib/utils";
+import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const fetchCustomers = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/customers?status=${statusFilter}&q=${encodeURIComponent(search)}`);
+      const res = await fetch(
+        `/api/customers?status=${statusFilter}&q=${encodeURIComponent(debouncedSearch)}`,
+        { cache: "no-store" }
+      );
       if (res.ok) {
         const data = await res.json();
         setCustomers(data);
@@ -42,7 +52,7 @@ export default function CustomersPage() {
 
   useEffect(() => {
     fetchCustomers();
-  }, [statusFilter, search]);
+  }, [statusFilter, debouncedSearch]);
 
   return (
     <div className="space-y-6">
@@ -95,8 +105,8 @@ export default function CustomersPage() {
       {/* Customers List */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {loading ? (
-          <div className="col-span-full py-16 text-center text-stone-400 text-xs">
-            Loading customer roster...
+          <div className="col-span-full">
+            <CardsListSkeleton count={6} />
           </div>
         ) : customers.length === 0 ? (
           <div className="col-span-full bg-white border border-stone-200 rounded-2xl p-12 text-center text-stone-500">

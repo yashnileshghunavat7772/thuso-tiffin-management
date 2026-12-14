@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateLogin } from "@/lib/data/store";
+import { SESSION_COOKIE_NAME, signSessionToken } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -24,13 +25,15 @@ export async function POST(request: NextRequest) {
     }
 
     const sessionData = result.session;
+    const signedToken = await signSessionToken(sessionData);
+
     const response = NextResponse.json({
       success: true,
       session: sessionData,
     });
 
-    response.cookies.set("thuso_session", JSON.stringify(sessionData), {
-      httpOnly: false,
+    response.cookies.set(SESSION_COOKIE_NAME, signedToken, {
+      httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",

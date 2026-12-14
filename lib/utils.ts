@@ -26,11 +26,12 @@ export function formatBillingMonthLabel(billingMonth?: string): string {
   if (!billingMonth) return "";
   const [y, m] = billingMonth.split("-");
   if (!y || !m) return billingMonth;
-  const date = new Date(Number(y), Number(m) - 1, 1);
+  const date = new Date(`${y}-${m.padStart(2, "0")}-01T00:00:00+05:30`);
   if (isNaN(date.getTime())) return billingMonth;
   return new Intl.DateTimeFormat("en-IN", {
     month: "long",
     year: "numeric",
+    timeZone: "Asia/Kolkata",
   }).format(date);
 }
 

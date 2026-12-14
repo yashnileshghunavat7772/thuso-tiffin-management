@@ -234,10 +234,14 @@ export function generateInvoicePdfDoc(
     { align: "right" }
   );
 
+  const primaryPhone = settings?.phone || "7875732006";
+  const altPhone = settings?.alternate_phone || "7385843281";
+  const mobLine = altPhone ? `Mob: ${primaryPhone}  |  ${altPhone}` : `Mob: ${primaryPhone}`;
+
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(255, 255, 255);
-  doc.text("Mob: 7875732006  |  7385843281", rightX, 35.8, { align: "right" });
+  doc.text(mobLine, rightX, 35.8, { align: "right" });
 
   // 2. CLEAN 5-COLUMN METADATA STRIP (Order Date | Invoice Date | Due Date | Order Type | Status Pill)
   let y = 61;
@@ -348,9 +352,14 @@ export function generateInvoicePdfDoc(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.2);
   doc.setTextColor(stone600.r, stone600.g, stone600.b);
-  doc.text("Green Park, Lohegaon Wagholi Rd,", rightColX, y + 11.2);
-  doc.text("Opp. Yojna Poultry Farm, Lohegaon,", rightColX, y + 15.8);
-  doc.text(`Pune – Maharashtra  |  ${settings?.phone || "7875732006"}`, rightColX, y + 20.4);
+  if (settings?.address) {
+    const bizAddrLines = doc.splitTextToSize(`${settings.address} | ${primaryPhone}`, contentWidth * 0.46).slice(0, 3);
+    doc.text(bizAddrLines, rightColX, y + 11.2);
+  } else {
+    doc.text("Green Park, Lohegaon Wagholi Rd,", rightColX, y + 11.2);
+    doc.text("Opp. Yojna Poultry Farm, Lohegaon,", rightColX, y + 15.8);
+    doc.text(`Pune – Maharashtra  |  ${primaryPhone}`, rightColX, y + 20.4);
+  }
 
   // Horizontal divider after addresses
   y += 29;

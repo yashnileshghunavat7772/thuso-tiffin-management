@@ -41,10 +41,13 @@ import {
 } from "@/lib/utils";
 import { IS_PAY_NOW_ENABLED } from "@/lib/config";
 import RazorpayCheckoutButton from "@/components/RazorpayCheckoutButton";
+import { useResolvedCustomerId } from "@/lib/useResolvedCustomerId";
+import { useFeedback } from "@/components/ui/FeedbackProvider";
+import { KpiGridSkeleton, CardsListSkeleton } from "@/components/ui/Skeleton";
 
 export default function CustomerDashboardPage() {
-  const searchParams = useSearchParams();
-  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
+  const { customerId, resolving } = useResolvedCustomerId();
+  const { toast: globalToast } = useFeedback();
 
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -53,7 +56,6 @@ export default function CustomerDashboardPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [votingMeal, setVotingMeal] = useState<"lunch" | "dinner" | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Pay Now Modal state (preserved for when IS_PAY_NOW_ENABLED is turned on)
   const [payModalOpen, setPayModalOpen] = useState(false);
@@ -75,37 +77,8 @@ export default function CustomerDashboardPage() {
   const [faqModalOpen, setFaqModalOpen] = useState(false);
 
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    globalToast(msg, "success");
   };
-
-  useEffect(() => {
-    const custParam = searchParams.get("customer");
-    if (custParam) {
-      setCustomerId(custParam);
-      return;
-    }
-    try {
-      const stored = localStorage.getItem("thuso_session");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.customerId) {
-          setCustomerId(parsed.customerId);
-          return;
-        }
-      }
-    } catch {}
-    fetch("/api/customers")
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setCustomerId(data[0].id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch(() => setLoading(false));
-  }, [searchParams]);
 
   const todayStr = getTodayDateIST();
   const currentMonthTitle = useMemo(() => {
@@ -167,10 +140,12 @@ export default function CustomerDashboardPage() {
   };
 
   useEffect(() => {
-    if (customerId) {
+    if (!resolving && customerId) {
       fetchCustomerData();
+    } else if (!resolving) {
+      setLoading(false);
     }
-  }, [customerId]);
+  }, [customerId, resolving]);
 
   const activeInvoice = invoices.find((inv) => inv.balance_due > 0) || invoices[0];
   const totalOutstanding = invoices.reduce((sum, inv) => sum + (Number(inv.balance_due) || 0), 0);
@@ -182,8 +157,8 @@ export default function CustomerDashboardPage() {
     const newStatus = vote === "yes" ? "ordered" : "no_meal";
     const mealPrice =
       mealType === "lunch"
-        ? subscription?.lunch_rate || 60
-        : subscription?.dinner_rate || 60;
+        ? subscription?.lunch_rate ?? 60
+        : subscription?.dinner_rate ?? 60;
 
     // 1. Instant optimistic UI update (0ms wait)
     setTodayData((prev: any) => ({
@@ -258,13 +233,31 @@ export default function CustomerDashboardPage() {
           setPayModalOpen(false);
           fetchCustomerData();
         }, 2000);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Payment failed. Please try again.");
       }
     } catch (err) {
       console.error(err);
+      showToast("Network error during payment.");
     } finally {
       setProcessingPay(false);
     }
   };
+
+  useEffect(() => {
+    if (!issueModalOpen && !pauseModalOpen && !faqModalOpen && !payModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIssueModalOpen(false);
+        setPauseModalOpen(false);
+        setFaqModalOpen(false);
+        setPayModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [issueModalOpen, pauseModalOpen, faqModalOpen, payModalOpen]);
 
   const openSupportWhatsApp = (messageText: string) => {
     const url = `https://wa.me/917875732006?text=${encodeURIComponent(messageText)}`;
@@ -299,27 +292,27 @@ export default function CustomerDashboardPage() {
     showToast("Opening WhatsApp with your pause/modify request...");
   };
 
-  if (loading) {
+  if (loading || resolving) {
     return (
-      <div className="py-24 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
-        <div className="w-8 h-8 rounded-full border-2 border-[#ea580c] border-t-transparent animate-spin" />
-        <span>Loading your meal dashboard...</span>
+      <div className="space-y-5">
+        <KpiGridSkeleton count={3} />
+        <CardsListSkeleton count={3} />
       </div>
     );
   }
 
   if (!customer) {
     return (
-      <div className="bg-white border border-orange-100 rounded-3xl p-10 text-center space-y-3 max-w-lg mx-auto shadow-sm">
-        <AlertCircle className="w-8 h-8 text-[#ea580c] mx-auto" />
-        <h3 className="text-base font-bold text-slate-900">Account Not Found</h3>
-        <p className="text-xs text-slate-500">
-          This customer profile may have been removed or does not exist.
+      <div className="bg-white border border-stone-200 rounded-3xl p-10 text-center space-y-3 max-w-lg mx-auto shadow-sm">
+        <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
+        <h3 className="text-base font-bold text-stone-900">Account Not Found</h3>
+        <p className="text-xs text-stone-500">
+          This customer profile may have been removed or requires signing in.
         </p>
         <div className="pt-2">
           <Link
             href="/login"
-            className="inline-block px-5 py-2.5 bg-gradient-to-r from-[#ea580c] to-amber-500 hover:from-[#c2410c] hover:to-amber-600 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
+            className="inline-block px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
           >
             Go to Customer Login
           </Link>
@@ -357,14 +350,6 @@ export default function CustomerDashboardPage() {
 
   return (
     <div className="space-y-5">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-20 right-4 z-50 bg-[#1c1917] text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-amber-500/30 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
       {/* Responsive Desktop Grid (12 cols on lg+, stacked mobile app layout on < lg) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* LEFT / MAIN COLUMN (7 cols on Desktop) */}
@@ -478,10 +463,10 @@ export default function CustomerDashboardPage() {
                     </span>
                   </div>
 
-                  <div className="mt-3 py-2 px-3 rounded-xl bg-slate-50 border border-slate-100 text-[11px] text-slate-600 flex items-center justify-between gap-2">
-                    <span className="truncate">🍱 Fresh Home-style Veg Tiffin</span>
-                    <span className="text-xs text-[#c2410c] font-bold whitespace-nowrap">
-                      {formatCurrency(subscription?.lunch_rate || 60)}
+                  <div className="mt-3 py-2 px-3 rounded-xl bg-stone-50 border border-stone-100 text-[11px] text-stone-600 flex items-center justify-between gap-2">
+                    <span className="truncate">Fresh Home-style Veg Tiffin</span>
+                    <span className="text-xs text-amber-700 font-bold whitespace-nowrap tabular-nums">
+                      {formatCurrency(subscription?.lunch_rate ?? 60)}
                     </span>
                   </div>
                 </div>
@@ -549,10 +534,10 @@ export default function CustomerDashboardPage() {
                     </span>
                   </div>
 
-                  <div className="mt-3 py-2 px-3 rounded-xl bg-slate-50 border border-slate-100 text-[11px] text-slate-600 flex items-center justify-between gap-2">
-                    <span className="truncate">🍲 Fresh Home-style Veg Tiffin</span>
-                    <span className="text-xs text-[#c2410c] font-bold whitespace-nowrap">
-                      {formatCurrency(subscription?.dinner_rate || 60)}
+                  <div className="mt-3 py-2 px-3 rounded-xl bg-stone-50 border border-stone-100 text-[11px] text-stone-600 flex items-center justify-between gap-2">
+                    <span className="truncate">Fresh Home-style Veg Tiffin</span>
+                    <span className="text-xs text-amber-700 font-bold whitespace-nowrap tabular-nums">
+                      {formatCurrency(subscription?.dinner_rate ?? 60)}
                     </span>
                   </div>
                 </div>
@@ -606,7 +591,7 @@ export default function CustomerDashboardPage() {
               </div>
               <Link
                 href={`/customer/calendar?customer=${customerId}`}
-                className="text-xs font-bold text-[#c2410c] hover:text-[#9a3412] flex items-center gap-0.5"
+                className="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-0.5"
               >
                 <span>Calendar</span>
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -693,7 +678,7 @@ export default function CustomerDashboardPage() {
           >
             <div className="flex items-center justify-between mb-3.5 gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-full bg-[#ea580c] text-white flex items-center justify-center shadow-sm shrink-0">
+                <div className="w-9 h-9 rounded-full bg-[#181C24] text-[#E5A93C] flex items-center justify-center shadow-sm shrink-0">
                   <Headset className="w-4 h-4" />
                 </div>
                 <div>
@@ -776,13 +761,13 @@ export default function CustomerDashboardPage() {
 
             <div className="mt-3 pt-2.5 border-t border-orange-200/60 flex items-center justify-between text-[11px] text-amber-900">
               <span className="flex items-center gap-1.5 font-medium">
-                <HelpCircle className="w-3.5 h-3.5 text-[#c2410c]" />
+                <HelpCircle className="w-3.5 h-3.5 text-amber-700" />
                 <span>Have questions about cutoff timing?</span>
               </span>
               <button
                 type="button"
                 onClick={() => setFaqModalOpen(true)}
-                className="font-bold text-[#c2410c] hover:underline shrink-0"
+                className="font-bold text-amber-700 hover:underline shrink-0"
               >
                 View FAQs
               </button>
@@ -796,7 +781,7 @@ export default function CustomerDashboardPage() {
               className="bg-white hover:bg-orange-50/40 border border-orange-100 rounded-2xl p-4 shadow-2xs flex items-center justify-between transition-colors"
             >
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-orange-100 text-[#c2410c] flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
                   <History className="w-4 h-4" />
                 </div>
                 <div>
@@ -828,8 +813,14 @@ export default function CustomerDashboardPage() {
 
       {/* REPORT LATE / MISSING MODAL */}
       {issueModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div
+          onClick={() => setIssueModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4"
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-rose-500 text-white flex items-center justify-center">
@@ -906,8 +897,14 @@ export default function CustomerDashboardPage() {
 
       {/* PAUSE / MODIFY MODAL */}
       {pauseModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div
+          onClick={() => setPauseModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4"
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center">
@@ -970,11 +967,17 @@ export default function CustomerDashboardPage() {
 
       {/* FAQS MODAL */}
       {faqModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div
+          onClick={() => setFaqModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4"
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-orange-100 text-[#c2410c] flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
                   <HelpCircle className="w-4 h-4" />
                 </div>
                 <h3 className="font-bold text-slate-900 text-sm">Kitchen Timings &amp; FAQs</h3>
@@ -1012,8 +1015,14 @@ export default function CustomerDashboardPage() {
 
       {/* PAY NOW MODAL (Preserved cleanly when IS_PAY_NOW_ENABLED is active) */}
       {payModalOpen && activeInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl space-y-5">
+        <div
+          onClick={() => setPayModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl space-y-5"
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-[#ea580c] text-white flex items-center justify-center">
@@ -1130,10 +1139,10 @@ function BillingCard({
       {/* Top Title & Status Badge */}
       <div className="flex items-center justify-between pb-3 border-b border-slate-100">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-orange-100 text-[#c2410c] flex items-center justify-center">
+          <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
             <Receipt className="w-3.5 h-3.5" />
           </div>
-          <h2 className="text-sm font-bold text-slate-900">Current Bill &amp; Dues</h2>
+          <h2 className="text-sm font-bold text-stone-900">Current Bill &amp; Dues</h2>
         </div>
 
         {hasDues ? (
@@ -1199,7 +1208,7 @@ function BillingCard({
             customerPhone={customer?.phone}
             customerEmail={customer?.email}
             buttonText={`Pay Now • ${formatCurrency(activeInvoice.balance_due)}`}
-            className="w-full bg-gradient-to-r from-[#ea580c] to-amber-500 hover:from-[#c2410c] hover:to-amber-600 text-white font-bold py-3 px-4 rounded-xl shadow-[0_8px_24px_-4px_rgba(234,88,12,0.22)] text-sm"
+            className="w-full bg-gradient-to-r from-[#181C24] to-stone-800 hover:from-black hover:to-black text-white font-bold py-3 px-4 rounded-xl shadow-md text-sm border border-amber-500/30"
             onSuccess={onPaymentSuccess}
             onError={onPaymentError}
           />

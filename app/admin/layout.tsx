@@ -25,6 +25,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { cn, formatTodayLabelIST } from "@/lib/utils";
+import { KpiGridSkeleton } from "@/components/ui/Skeleton";
 
 const NAV_ITEMS = [
   {
@@ -111,24 +112,31 @@ export default function AdminLayout({
 
       if (localSession && localSession.role === "admin") {
         setCheckingAuth(false);
-        return;
       }
 
-      // 2. Verify with server session cookie
+      // 2. Always verify with signed server session cookie
       try {
-        const res = await fetch("/api/auth/me");
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
         const data = await res.json();
         if (data?.session && data.session.role === "admin") {
           if (typeof window !== "undefined") {
             localStorage.setItem("thuso_session", JSON.stringify(data.session));
           }
           setCheckingAuth(false);
-        } else if (data?.session?.role === "customer" && data?.session?.customerId) {
-          router.replace(`/customer/dashboard?customer=${data.session.customerId}`);
         } else {
-          router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("thuso_session");
+          }
+          if (data?.session?.role === "customer" && data?.session?.customerId) {
+            router.replace(`/customer/dashboard?customer=${data.session.customerId}`);
+          } else {
+            router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+          }
         }
       } catch {
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("thuso_session");
+        }
         router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
       }
     };
@@ -150,23 +158,33 @@ export default function AdminLayout({
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen bg-[#181c24] flex flex-col items-center justify-center text-white space-y-3">
-        <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs text-stone-400 font-medium">Verifying administrator authorization...</p>
+      <div className="min-h-screen bg-[#FAF8F5] flex">
+        <div className="hidden md:flex w-64 bg-[#181C24] border-r border-stone-800 p-5 flex-col gap-3">
+          <div className="h-10 w-36 rounded-xl bg-white/10 animate-pulse" />
+          <div className="mt-4 space-y-2">
+            {Array.from({ length: 7 }).map((_, idx) => (
+              <div key={idx} className="h-9 rounded-lg bg-white/5 animate-pulse" />
+            ))}
+          </div>
+        </div>
+        <div className="flex-1 p-5 sm:p-8 max-w-7xl mx-auto space-y-6">
+          <div className="h-8 w-52 rounded-lg bg-stone-200 animate-pulse" />
+          <KpiGridSkeleton count={4} />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] md:bg-[#FAF8F5] flex flex-col md:flex-row">
-      {/* Mobile App Top Bar (Matches Stitch THUSO OPS Mobile Design) */}
-      <header className="md:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
+    <div className="min-h-screen bg-[#FAF8F5] flex flex-col md:flex-row">
+      {/* Mobile App Top Bar */}
+      <header className="md:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/90 shadow-2xs">
         <div className="px-4 py-2.5 flex items-center justify-between">
           {/* Menu Button & Circular Brand Info */}
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 -ml-1 text-slate-700 hover:text-slate-900 rounded-lg active:bg-slate-100 transition-colors"
+              className="p-2 -ml-1 text-stone-700 hover:text-stone-900 rounded-lg active:bg-stone-100 transition-colors"
               aria-label="Open Navigation Menu"
               type="button"
             >
@@ -174,19 +192,19 @@ export default function AdminLayout({
             </button>
 
             <Link href="/admin/dashboard" className="flex items-center gap-2">
-              <div className="bg-black border border-stone-800 rounded-xl p-1 flex items-center justify-center shadow-xs shrink-0">
+              <div className="bg-[#181C24] border border-stone-800 rounded-xl p-1 flex items-center justify-center shadow-xs shrink-0">
                 <img src="/logo.png" alt="Thuso" className="h-7 w-auto object-contain" />
               </div>
               <div>
                 <div className="flex items-center gap-1.5 leading-none">
-                  <span className="font-bold text-sm tracking-tight text-slate-900">THUSO</span>
+                  <span className="font-bold text-sm tracking-tight text-stone-900">THUSO</span>
                   <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 tracking-wider">
                     OPS
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-500 font-medium truncate max-w-[140px] flex items-center gap-1 mt-0.5">
+                <div className="text-[11px] text-stone-500 font-medium truncate max-w-[140px] flex items-center gap-1 mt-0.5">
                   <span>Rakhi&apos;s Kitchen</span>
-                  <span className="text-[9px] px-1 rounded-sm bg-slate-100 text-slate-600 font-normal">
+                  <span className="text-[9px] px-1 rounded-sm bg-stone-100 text-stone-600 font-normal">
                     Pune
                   </span>
                 </div>
@@ -197,18 +215,18 @@ export default function AdminLayout({
           {/* Quick Action: Switch to Customer Portal */}
           <Link
             href="/customer/dashboard"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 active:scale-95 transition-all"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg text-stone-700 bg-stone-100 hover:bg-stone-200 border border-stone-200 active:scale-95 transition-all"
           >
-            <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
+            <ExternalLink className="w-3.5 h-3.5 text-stone-500" />
             <span className="hidden sm:inline">Customer View</span>
             <span className="sm:hidden">Portal</span>
           </Link>
         </div>
 
         {/* Date & Live Poll Secondary Status Stripe */}
-        <div className="bg-slate-900 text-slate-300 px-4 py-1.5 flex items-center justify-between text-[11px] font-medium border-t border-slate-800">
+        <div className="bg-[#181C24] text-stone-300 px-4 py-1.5 flex items-center justify-between text-[11px] font-medium border-t border-stone-800">
           <div className="flex items-center gap-1.5">
-            <CalendarDays className="w-3.5 h-3.5 text-slate-400" />
+            <CalendarDays className="w-3.5 h-3.5 text-stone-400" />
             <span>{formatTodayLabelIST("short")}</span>
           </div>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold tracking-wider uppercase bg-amber-500/20 text-amber-400 border border-amber-500/30">
@@ -221,7 +239,7 @@ export default function AdminLayout({
       {/* Desktop Sidebar & Mobile Slide-over Drawer */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-64 bg-slate-900 md:bg-[#181c24] text-white flex flex-col transition-transform duration-200 ease-in-out md:static md:translate-x-0 border-r border-slate-800 shadow-2xl md:shadow-none",
+          "fixed inset-y-0 left-0 z-50 w-64 bg-[#181C24] text-white flex flex-col transition-transform duration-200 ease-in-out md:static md:translate-x-0 border-r border-stone-800 shadow-2xl md:shadow-none",
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         )}
       >
@@ -374,8 +392,8 @@ export default function AdminLayout({
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Tab Bar (5 Quick Tabs matching Stitch UI) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_-2px_rgba(0,0,0,0.06)]">
+      {/* Mobile Fixed Bottom Tab Bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 shadow-[0_-4px_20px_-2px_rgba(0,0,0,0.06)]">
         <div className="flex items-center justify-around px-2 py-1.5">
           <Link
             href="/admin/dashboard"
@@ -383,7 +401,7 @@ export default function AdminLayout({
               "flex flex-col items-center justify-center py-1 px-2.5 transition-colors active:scale-95",
               pathname === "/admin/dashboard"
                 ? "text-amber-600 font-bold"
-                : "text-slate-500 hover:text-slate-800"
+                : "text-stone-500 hover:text-stone-900"
             )}
           >
             <LayoutDashboard className="w-5 h-5 mb-0.5" />
@@ -396,7 +414,7 @@ export default function AdminLayout({
               "flex flex-col items-center justify-center py-1 px-2.5 relative transition-colors active:scale-95",
               pathname.startsWith("/admin/daily-register")
                 ? "text-amber-600 font-bold"
-                : "text-slate-500 hover:text-slate-800"
+                : "text-stone-500 hover:text-stone-900"
             )}
           >
             <span className="absolute top-1 right-2.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />
@@ -410,7 +428,7 @@ export default function AdminLayout({
               "flex flex-col items-center justify-center py-1 px-2.5 transition-colors active:scale-95",
               pathname.startsWith("/admin/customers")
                 ? "text-amber-600 font-bold"
-                : "text-slate-500 hover:text-slate-800"
+                : "text-stone-500 hover:text-stone-900"
             )}
           >
             <Users className="w-5 h-5 mb-0.5" />
@@ -423,7 +441,7 @@ export default function AdminLayout({
               "flex flex-col items-center justify-center py-1 px-2.5 transition-colors active:scale-95",
               pathname.startsWith("/admin/billing")
                 ? "text-amber-600 font-bold"
-                : "text-slate-500 hover:text-slate-800"
+                : "text-stone-500 hover:text-stone-900"
             )}
           >
             <Calculator className="w-5 h-5 mb-0.5" />
@@ -433,7 +451,7 @@ export default function AdminLayout({
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="flex flex-col items-center justify-center py-1 px-2.5 text-slate-500 hover:text-slate-800 transition-colors active:scale-95"
+            className="flex flex-col items-center justify-center py-1 px-2.5 text-stone-500 hover:text-stone-900 transition-colors active:scale-95"
           >
             <Menu className="w-5 h-5 mb-0.5" />
             <span className="text-[10px] tracking-tight">Menu</span>

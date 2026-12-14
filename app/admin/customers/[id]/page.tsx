@@ -42,8 +42,11 @@ import {
 import { Customer, Subscription, Invoice } from "@/types";
 import { formatDate, formatCurrency, getTodayDateIST, getInvoiceStatusDetails, cn } from "@/lib/utils";
 import EditInvoiceModal from "@/components/EditInvoiceModal";
+import { useFeedback } from "@/components/ui/FeedbackProvider";
+import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
 export default function CustomerProfilePage() {
+  const { toast } = useFeedback();
   const params = useParams();
   const router = useRouter();
   const customerId = params.id as string;
@@ -52,7 +55,7 @@ export default function CustomerProfilePage() {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"overview" | "tiffins" | "billing" | "security">("overview");
 
   // Admin Change Password state
   const [newPassword, setNewPassword] = useState("");
@@ -181,14 +184,13 @@ export default function CustomerProfilePage() {
           syncPlanForm(data.subscription);
         }
         setEditingPlan(false);
-        setToast("Subscription plan & rates updated successfully!");
-        setTimeout(() => setToast(null), 3000);
+        toast("Subscription plan & rates updated successfully!", "success");
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to update subscription rates");
+        toast(err.error || "Failed to update subscription rates", "error");
       }
     } catch (err: any) {
-      alert(err.message || "Error updating subscription rates");
+      toast(err.message || "Error updating subscription rates", "error");
     } finally {
       setSavingPlan(false);
     }
@@ -197,6 +199,18 @@ export default function CustomerProfilePage() {
   useEffect(() => {
     if (customerId) fetchProfile();
   }, [customerId]);
+
+  useEffect(() => {
+    if (!deleteModalOpen && !deletingInvoice) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDeleteModalOpen(false);
+        setDeletingInvoice(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [deleteModalOpen, deletingInvoice]);
 
   const toggleCustomerStatus = async () => {
     if (!customer) return;
@@ -213,11 +227,13 @@ export default function CustomerProfilePage() {
       if (res.ok) {
         const updated = await res.json();
         setCustomer(updated);
-        setToast(`Customer subscription marked as ${newStatus.toUpperCase()}`);
-        setTimeout(() => setToast(null), 3000);
+        toast(`Customer subscription marked as ${newStatus.toUpperCase()}`, "success");
+      } else {
+        toast("Failed to update customer status", "error");
       }
     } catch (err) {
       console.error(err);
+      toast("Error updating customer status", "error");
     } finally {
       setUpdating(false);
     }
@@ -266,17 +282,17 @@ export default function CustomerProfilePage() {
       });
 
       if (res.ok) {
-        setToast("Customer deleted successfully");
+        toast("Customer deleted successfully", "success");
         router.refresh();
         router.push("/admin/customers");
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to delete customer");
+        toast(err.error || "Failed to delete customer", "error");
         setDeleting(false);
         setDeleteModalOpen(false);
       }
     } catch (err: any) {
-      alert(err.message || "An error occurred while deleting customer");
+      toast(err.message || "An error occurred while deleting customer", "error");
       setDeleting(false);
       setDeleteModalOpen(false);
     }
@@ -284,8 +300,9 @@ export default function CustomerProfilePage() {
 
   if (loading) {
     return (
-      <div className="py-20 text-center text-xs text-stone-400">
-        Loading customer profile...
+      <div className="space-y-6">
+        <div className="h-8 w-56 rounded-lg bg-stone-200 animate-pulse" />
+        <CardsListSkeleton count={3} />
       </div>
     );
   }
@@ -307,14 +324,6 @@ export default function CustomerProfilePage() {
 
   return (
     <div className="space-y-6">
-      {/* Toast */}
-      {toast && (
-        <div className="fixed top-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-stone-700">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{toast}</span>
-        </div>
-      )}
-
       {/* Top Breadcrumb */}
       <div>
         <Link
@@ -348,7 +357,7 @@ export default function CustomerProfilePage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={toggleCustomerStatus}
               disabled={updating}
@@ -392,8 +401,110 @@ export default function CustomerProfilePage() {
         </div>
       </div>
 
-      {/* Monthly Tiffins Taken Summary Card */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+      {/* Executive Customer Summary Strip (Interactive Tab Shortcuts) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("tiffins");
+            setBreakdownFilter((prev) => prev || "all_taken");
+          }}
+          className="text-left p-4 rounded-2xl bg-gradient-to-br from-[#181C24] to-stone-800 text-white border border-stone-700 shadow-xs hover:shadow-md transition-all cursor-pointer"
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+            This Month Tiffins
+          </div>
+          <div className="text-2xl font-black mt-1 tabular-nums">
+            {calendarData?.summary?.totalMeals ?? 0}
+          </div>
+          <div className="text-[11px] text-stone-300 mt-0.5">
+            Tap to view date-wise breakdown →
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("tiffins")}
+          className="text-left p-4 rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:border-amber-300 transition-all cursor-pointer"
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+            Till-Date Tiffins
+          </div>
+          <div className="text-2xl font-black text-stone-900 mt-1 tabular-nums">
+            {historySummary?.tiffinTotals?.totalTiffins ?? 0}
+          </div>
+          <div className="text-[11px] text-stone-500 mt-0.5 tabular-nums">
+            Value {formatCurrency(historySummary?.tiffinTotals?.totalValue ?? 0)}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("billing")}
+          className="text-left p-4 rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:border-amber-300 transition-all cursor-pointer"
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+            Catering Orders
+          </div>
+          <div className="text-2xl font-black text-stone-900 mt-1 tabular-nums">
+            {historySummary?.cateringTotals?.ordersCount ?? 0}
+          </div>
+          <div className="text-[11px] text-amber-700 font-semibold mt-0.5 tabular-nums">
+            Billed {formatCurrency(historySummary?.cateringTotals?.totalBilled ?? 0)}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("billing")}
+          className="text-left p-4 rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:border-rose-300 transition-all cursor-pointer"
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+            Total Balance Due
+          </div>
+          <div className="text-2xl font-black text-rose-600 mt-1 tabular-nums">
+            {formatCurrency(
+              Number(historySummary?.tiffinTotals?.balanceDue ?? 0) +
+                Number(historySummary?.cateringTotals?.balanceDue ?? 0)
+            )}
+          </div>
+          <div className="text-[11px] text-stone-500 mt-0.5">
+            View &amp; edit invoices →
+          </div>
+        </button>
+      </div>
+
+      {/* 4-Tab Navigation Bar */}
+      <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-stone-100/90 border border-stone-200 overflow-x-auto">
+        {(
+          [
+            { id: "overview", label: "Overview & Plan" },
+            { id: "tiffins", label: "Monthly & Till-Date Tiffins" },
+            { id: "billing", label: "Invoices & Catering" },
+            { id: "security", label: "Account & Security" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={cn(
+              "px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer",
+              activeTab === tab.id
+                ? "bg-[#181C24] text-white shadow-xs"
+                : "text-stone-600 hover:text-stone-900 hover:bg-white/70"
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB: Monthly & Till-Date Tiffins */}
+      {activeTab === "tiffins" && (
+        <>
+          {/* Monthly Tiffins Taken Summary Card */}
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-stone-100">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-thuso-50 text-thuso-700 border border-thuso-200/70 flex items-center justify-center shrink-0">
@@ -453,21 +564,21 @@ export default function CustomerProfilePage() {
             type="button"
             onClick={() => toggleBreakdownFilter("all_taken")}
             className={cn(
-              "text-left p-3.5 rounded-xl bg-gradient-to-br from-thuso-600 to-emerald-700 text-white shadow-xs transition-all cursor-pointer hover:shadow-md hover:scale-[1.01]",
-              breakdownFilter === "all_taken" && "ring-2 ring-offset-2 ring-thuso-600"
+              "text-left p-3.5 rounded-xl bg-gradient-to-br from-[#181C24] to-stone-800 border border-stone-700 text-white shadow-xs transition-all cursor-pointer hover:shadow-md hover:scale-[1.01]",
+              breakdownFilter === "all_taken" && "ring-2 ring-offset-2 ring-amber-500"
             )}
             title="Click to see exact dates and tiffin counts"
           >
-            <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-100">
+            <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">
               <span>Total Tiffins Taken</span>
-              <span className="text-[9px] bg-white/20 px-1.5 py-0.5 rounded">
+              <span className="text-[9px] bg-white/15 text-white px-1.5 py-0.5 rounded">
                 {breakdownFilter === "all_taken" ? "Hide" : "Dates"}
               </span>
             </div>
-            <div className="text-2xl font-black mt-1 tracking-tight">
+            <div className="text-2xl font-black mt-1 tracking-tight tabular-nums">
               {calendarData?.summary?.totalMeals ?? 0}
             </div>
-            <div className="text-[10px] text-emerald-100/90 mt-0.5">
+            <div className="text-[10px] text-stone-300 mt-0.5">
               Tap to view date-wise count →
             </div>
           </button>
@@ -957,13 +1068,38 @@ export default function CustomerProfilePage() {
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+        </>
+      )}
 
-            {/* Tiffin Bills / Invoices for this customer */}
-            {(historySummary.tiffinInvoices || []).length > 0 && (
-              <div className="pt-3 border-t border-stone-100 space-y-2.5">
-                <div className="text-xs font-bold uppercase tracking-wider text-stone-600">
-                  Generated Tiffin Invoices ({historySummary.tiffinInvoices.length})
-                </div>
+      {/* TAB: Invoices & Catering */}
+      {activeTab === "billing" && historySummary && (
+        <div className="space-y-6">
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <div>
+                <h2 className="text-sm font-bold text-stone-900">
+                  Generated Tiffin Invoices ({(historySummary.tiffinInvoices || []).length})
+                </h2>
+                <p className="text-[11px] text-stone-500">
+                  Edit rates/status or download/share customer tiffin bills.
+                </p>
+              </div>
+              <Link
+                href="/admin/billing"
+                className="text-xs font-bold text-thuso-700 hover:underline"
+              >
+                + Generate New Bill
+              </Link>
+            </div>
+            {(historySummary.tiffinInvoices || []).length === 0 ? (
+              <div className="py-8 text-center text-xs text-stone-400">
+                No tiffin invoices generated for this customer yet.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
                 <div className="overflow-x-auto border border-stone-200 rounded-xl">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -1195,7 +1331,7 @@ export default function CustomerProfilePage() {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setEditingInvoice(cat.invoice)}
@@ -1229,7 +1365,8 @@ export default function CustomerProfilePage() {
         </div>
       )}
 
-      {/* Profile Details Grid */}
+      {/* TAB: Overview & Plan */}
+      {activeTab === "overview" && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Contact & Delivery Details */}
         <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
@@ -1276,7 +1413,7 @@ export default function CustomerProfilePage() {
         {/* Subscription Plan Card */}
         <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold uppercase tracking-wider text-stone-700">
                 Active Meal Subscription
               </h2>
@@ -1494,13 +1631,15 @@ export default function CustomerProfilePage() {
           </div>
         </div>
       </div>
+      )}
 
-      {/* Customer Login Credentials & Danger Zone */}
+      {/* TAB: Account & Security */}
+      {activeTab === "security" && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Change Customer Password */}
         <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
           <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
                 <KeyRound className="w-4 h-4" />
               </div>
@@ -1610,11 +1749,18 @@ export default function CustomerProfilePage() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {deleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+        <div
+          onClick={() => setDeleteModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4"
+          >
             <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
               <Trash2 className="w-6 h-6" />
             </div>
@@ -1663,14 +1809,19 @@ export default function CustomerProfilePage() {
           fetchProfile(selectedMonth);
         }}
         onNotify={(msg) => {
-          setToast(msg);
-          setTimeout(() => setToast(null), 4000);
+          toast(msg, "success");
         }}
       />
 
       {deletingInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-stone-200 space-y-4">
+        <div
+          onClick={() => setDeletingInvoice(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-stone-200 space-y-4"
+          >
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -1705,9 +1856,10 @@ export default function CustomerProfilePage() {
                     });
                     if (res.ok) {
                       setDeletingInvoice(null);
-                      setToast(`Invoice ${deletingInvoice.invoice_number} deleted.`);
-                      setTimeout(() => setToast(null), 4000);
+                      toast(`Invoice ${deletingInvoice.invoice_number} deleted.`, "success");
                       fetchProfile(selectedMonth);
+                    } else {
+                      toast("Failed to delete invoice.", "error");
                     }
                   } finally {
                     setIsDeletingInvoice(false);

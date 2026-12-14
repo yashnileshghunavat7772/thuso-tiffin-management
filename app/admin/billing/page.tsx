@@ -24,7 +24,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { Customer, Invoice, Subscription } from "@/types";
+import { BusinessSettings, Customer, Invoice, Subscription } from "@/types";
 import { formatCurrency, formatDate, getTodayDateIST, cn } from "@/lib/utils";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
@@ -37,6 +37,7 @@ export default function BillingEnginePage() {
 
   const [billingMode, setBillingMode] = useState<BillingMode>("quick");
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [customerSearch, setCustomerSearch] = useState<string>("");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
   const [customerSub, setCustomerSub] = useState<Subscription | null>(null);
@@ -94,12 +95,17 @@ export default function BillingEnginePage() {
   };
 
   useEffect(() => {
-    fetch("/api/customers")
-      .then((res) => res.json())
-      .then((data) => {
-        const list = Array.isArray(data) ? data : [];
+    Promise.all([
+      fetch("/api/customers", { cache: "no-store" }).then((res) => res.json()),
+      fetch("/api/settings", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ])
+      .then(([custData, setData]) => {
+        const list = Array.isArray(custData) ? custData : [];
         setCustomers(list);
         if (list.length > 0) setSelectedCustomerId(list[0].id);
+        if (setData) setSettings(setData);
       })
       .catch(console.error);
   }, []);
@@ -141,12 +147,11 @@ export default function BillingEnginePage() {
     );
   }, [customers, customerSearch]);
 
-    // Keep selectedCustomerId synced if search narrows down list
+  // Keep selectedCustomerId synced when search intentionally filters to exactly 1 match or clears selection
   useEffect(() => {
-    if (
-      filteredCustomers.length > 0 &&
-      !filteredCustomers.some((c) => c.id === selectedCustomerId)
-    ) {
+    if (!selectedCustomerId && filteredCustomers.length > 0) {
+      setSelectedCustomerId(filteredCustomers[0].id);
+    } else if (filteredCustomers.length === 1 && filteredCustomers[0].id !== selectedCustomerId) {
       setSelectedCustomerId(filteredCustomers[0].id);
     }
   }, [filteredCustomers, selectedCustomerId]);
@@ -714,7 +719,7 @@ export default function BillingEnginePage() {
             <button
               type="button"
               onClick={() => {
-                downloadInvoicePdf(generatedInvoice);
+                downloadInvoicePdf(generatedInvoice, settings);
                 showToast(`Downloaded Thuso_Invoice_${generatedInvoice.invoice_number}.pdf`);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-900 font-semibold text-xs transition-colors"
@@ -1693,6 +1698,7 @@ export default function BillingEnginePage() {
         onClose={() => setShareModalOpen(false)}
         invoice={generatedInvoice}
         initialMode={shareModalMode}
+        settings={settings}
         onNotify={showToast}
       />
 

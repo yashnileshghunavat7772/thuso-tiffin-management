@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { getRawStoreData } from "@/lib/data/store";
+import { getTodayDateIST } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
     const data = await getRawStoreData();
-    const filename = `thuso-tiffin-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const filename = `thuso-tiffin-backup-${getTodayDateIST()}.json`;
 
     return new NextResponse(JSON.stringify(data, null, 2), {
       status: 200,

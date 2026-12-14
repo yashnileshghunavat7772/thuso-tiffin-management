@@ -20,44 +20,18 @@ import {
   X,
 } from "lucide-react";
 import { formatCurrency, formatDate, getDeliveryStatusDetails, getTodayDateIST, cn } from "@/lib/utils";
+import { useResolvedCustomerId } from "@/lib/useResolvedCustomerId";
+import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
 export default function CustomerCalendarPage() {
-  const searchParams = useSearchParams();
-  const [customerId, setCustomerId] = useState<string>(searchParams.get("customer") || "");
+  const { customerId, resolving } = useResolvedCustomerId();
+  const [todayY, todayM] = getTodayDateIST().split("-").map(Number);
 
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [year, setYear] = useState(todayY);
+  const [month, setMonth] = useState(todayM);
   const [calendarData, setCalendarData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [selectedDayDetail, setSelectedDayDetail] = useState<any>(null);
-
-  useEffect(() => {
-    const custParam = searchParams.get("customer");
-    if (custParam) {
-      setCustomerId(custParam);
-      return;
-    }
-    try {
-      const stored = localStorage.getItem("thuso_session");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.customerId) {
-          setCustomerId(parsed.customerId);
-          return;
-        }
-      }
-    } catch {}
-    fetch("/api/customers")
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setCustomerId(data[0].id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch(() => setLoading(false));
-  }, [searchParams]);
 
   const fetchCalendar = async (y: number, m: number) => {
     if (!customerId) {
@@ -66,7 +40,9 @@ export default function CustomerCalendarPage() {
     }
     setLoading(true);
     try {
-      const res = await fetch(`/api/customers/${customerId}?calendar=true&year=${y}&month=${m}`);
+      const res = await fetch(`/api/customers/${customerId}?calendar=true&year=${y}&month=${m}`, {
+        cache: "no-store",
+      });
       if (res.ok) {
         const data = await res.json();
         setCalendarData(data.calendar);
@@ -79,10 +55,21 @@ export default function CustomerCalendarPage() {
   };
 
   useEffect(() => {
-    if (customerId) {
+    if (!resolving && customerId) {
       fetchCalendar(year, month);
+    } else if (!resolving) {
+      setLoading(false);
     }
-  }, [customerId, year, month]);
+  }, [customerId, resolving, year, month]);
+
+  useEffect(() => {
+    if (!selectedDayDetail) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedDayDetail(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedDayDetail]);
 
   const handleMonthChange = (delta: number) => {
     let newM = month + delta;
@@ -162,7 +149,7 @@ export default function CustomerCalendarPage() {
         </span>
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-          <span>Delivered</span>
+          <span>Delivered / Ordered (Yes)</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
@@ -170,7 +157,7 @@ export default function CustomerCalendarPage() {
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-          <span>Cancelled</span>
+          <span>Cancelled / No Meal</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
@@ -184,10 +171,8 @@ export default function CustomerCalendarPage() {
 
       {/* Calendar Grid */}
       <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-6 shadow-2xs">
-        {loading ? (
-          <div className="py-24 text-center text-stone-400 text-xs">
-            Loading {monthNames[month - 1]} calendar...
-          </div>
+        {loading || resolving ? (
+          <CardsListSkeleton count={3} />
         ) : (
           <div className="space-y-2">
             {/* Weekday Header */}
@@ -248,18 +233,18 @@ export default function CustomerCalendarPage() {
                     {!isFuture ? (
                       <div className="space-y-1 w-full pt-1">
                         {day.lunch && (
-                          <div className="flex items-center gap-1 text-[10px] text-stone-600 truncate">
+                          <div className="flex items-center gap-1 text-[11px] text-stone-600 truncate">
                             {renderStatusDot(day.lunch.status, "Lunch")}
-                            <span className="hidden sm:inline capitalize truncate text-[10px]">
-                              L: {day.lunch.status}
+                            <span className="hidden sm:inline truncate text-[10px]">
+                              L: {getDeliveryStatusDetails(day.lunch.status).shortLabel}
                             </span>
                           </div>
                         )}
                         {day.dinner && (
-                          <div className="flex items-center gap-1 text-[10px] text-stone-600 truncate">
+                          <div className="flex items-center gap-1 text-[11px] text-stone-600 truncate">
                             {renderStatusDot(day.dinner.status, "Dinner")}
-                            <span className="hidden sm:inline capitalize truncate text-[10px]">
-                              D: {day.dinner.status}
+                            <span className="hidden sm:inline truncate text-[10px]">
+                              D: {getDeliveryStatusDetails(day.dinner.status).shortLabel}
                             </span>
                           </div>
                         )}
@@ -277,8 +262,16 @@ export default function CustomerCalendarPage() {
 
       {/* Date Detail Popover / Modal */}
       {selectedDayDetail && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedDayDetail(null)}
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95"
+          >
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
   FileText,
@@ -18,16 +18,20 @@ import {
   Trash2,
   Loader2,
 } from "lucide-react";
-import { Invoice } from "@/types";
+import { Invoice, BusinessSettings } from "@/types";
 import { formatCurrency, formatDate, getInvoiceStatusDetails, cn } from "@/lib/utils";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 import EditInvoiceModal from "@/components/EditInvoiceModal";
+import { useFeedback } from "@/components/ui/FeedbackProvider";
+import { TableRowsSkeleton } from "@/components/ui/Skeleton";
 
 export default function InvoicesListPage() {
+  const { toast } = useFeedback();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
-  const [toast, setToast] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [shareTargetInvoice, setShareTargetInvoice] = useState<Invoice | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
@@ -35,16 +39,22 @@ export default function InvoicesListPage() {
   const [deletingInvoice, setDeletingInvoice] = useState<Invoice | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+  const showToast = (msg: string, variant: "success" | "error" | "info" = "success") => {
+    toast(msg, variant);
   };
 
   const fetchInvoices = () => {
     setLoading(true);
-    fetch(`/api/invoices?status=${statusFilter}`, { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => setInvoices(Array.isArray(data) ? data : []))
+    Promise.all([
+      fetch(`/api/invoices?status=${statusFilter}`, { cache: "no-store" }).then((res) => res.json()),
+      fetch("/api/settings", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ])
+      .then(([invData, setData]) => {
+        setInvoices(Array.isArray(invData) ? invData : []);
+        if (setData) setSettings(setData);
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
   };
@@ -52,6 +62,27 @@ export default function InvoicesListPage() {
   useEffect(() => {
     fetchInvoices();
   }, [statusFilter]);
+
+  useEffect(() => {
+    if (!deletingInvoice) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDeletingInvoice(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [deletingInvoice]);
+
+  const filteredInvoices = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return invoices;
+    return invoices.filter(
+      (inv) =>
+        String(inv.invoice_number || "").toLowerCase().includes(q) ||
+        String(inv.customer?.name || "").toLowerCase().includes(q) ||
+        String(inv.customer?.customer_number || "").toLowerCase().includes(q) ||
+        String(inv.billing_month || "").toLowerCase().includes(q)
+    );
+  }, [invoices, search]);
 
   const handleConfirmDelete = async () => {
     if (!deletingInvoice) return;
@@ -65,10 +96,10 @@ export default function InvoicesListPage() {
         throw new Error(err.error || "Failed to delete invoice");
       }
       setInvoices((prev) => prev.filter((i) => i.id !== deletingInvoice.id));
-      showToast(`Deleted invoice ${deletingInvoice.invoice_number}.`);
+      showToast(`Deleted invoice ${deletingInvoice.invoice_number}.`, "success");
       setDeletingInvoice(null);
     } catch (err: any) {
-      showToast(err.message || "Error deleting invoice");
+      showToast(err.message || "Error deleting invoice", "error");
     } finally {
       setIsDeleting(false);
     }
@@ -76,12 +107,6 @@ export default function InvoicesListPage() {
 
   return (
     <div className="space-y-6">
-      {toast && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-          <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
-          <span>{toast}</span>
-        </div>
-      )}
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -100,19 +125,32 @@ export default function InvoicesListPage() {
         </Link>
       </div>
 
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-        <span className="text-xs font-semibold text-stone-600">Filter Invoices:</span>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-1.5 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 bg-white cursor-pointer"
-        >
-          <option value="all">All Invoices</option>
-          <option value="issued">Issued / Unpaid</option>
-          <option value="partially_paid">Partially Paid</option>
-          <option value="paid">Fully Paid</option>
-          <option value="overdue">Overdue</option>
-        </select>
+      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Search by invoice #, customer name, code or month..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-stone-600">Status:</span>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 bg-white cursor-pointer"
+          >
+            <option value="all">All Invoices</option>
+            <option value="issued">Issued / Unpaid</option>
+            <option value="partially_paid">Partially Paid</option>
+            <option value="paid">Fully Paid</option>
+            <option value="overdue">Overdue</option>
+          </select>
+        </div>
       </div>
 
       <div className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
@@ -134,18 +172,28 @@ export default function InvoicesListPage() {
             <tbody className="divide-y divide-stone-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-stone-400">
-                    Loading invoices...
+                  <td colSpan={9} className="p-4">
+                    <TableRowsSkeleton rows={5} cols={6} />
                   </td>
                 </tr>
-              ) : invoices.length === 0 ? (
+              ) : filteredInvoices.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-stone-500 font-medium">
-                    No invoices found. Use the Billing Engine to generate one.
+                  <td colSpan={9} className="py-14 text-center text-stone-500">
+                    <FileText className="w-8 h-8 text-stone-300 mx-auto mb-2" />
+                    <div className="font-bold text-stone-800 text-sm">
+                      {search || statusFilter !== "all"
+                        ? "No matching invoices found"
+                        : "No invoices generated yet"}
+                    </div>
+                    <p className="text-xs text-stone-400 mt-1">
+                      {search || statusFilter !== "all"
+                        ? "Try clearing your search or status filter."
+                        : "Use the Billing Engine to issue your first bill."}
+                    </p>
                   </td>
                 </tr>
               ) : (
-                invoices.map((inv) => {
+                filteredInvoices.map((inv) => {
                   const status = getInvoiceStatusDetails(inv.status);
                   return (
                     <tr key={inv.id} className="hover:bg-stone-50/60 transition-colors">
@@ -237,7 +285,8 @@ export default function InvoicesListPage() {
         onClose={() => setShareModalOpen(false)}
         invoice={shareTargetInvoice}
         initialMode={shareModalMode}
-        onNotify={showToast}
+        settings={settings}
+        onNotify={(msg) => showToast(msg, "success")}
       />
 
       <EditInvoiceModal
@@ -251,8 +300,14 @@ export default function InvoicesListPage() {
       />
 
       {deletingInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-sm p-5 space-y-4">
+        <div
+          onClick={() => setDeletingInvoice(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-sm p-5 space-y-4"
+          >
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
                 <Trash2 className="w-5 h-5" />

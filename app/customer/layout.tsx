@@ -19,9 +19,12 @@ import {
   Bell,
   Headset,
   Wallet,
+  MoreHorizontal,
+  X,
 } from "lucide-react";
 import { cn, formatDateTime } from "@/lib/utils";
 import { Notification } from "@/types";
+import { KpiGridSkeleton } from "@/components/ui/Skeleton";
 
 interface CustomerItem {
   id: string;
@@ -49,6 +52,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
   const [activeCustomerId, setActiveCustomerId] = useState<string>("");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [session, setSession] = useState<{
     role: string;
@@ -76,26 +80,23 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
       setActiveCustomerId(immediateCustId);
     }
 
-    // Check server session once and fetch customer list ONLY for Admin Preview or unauthenticated fallback
-    fetch("/api/auth/me")
+    fetch("/api/auth/me", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
-        const activeSession = data?.session || localSession;
-        if (data?.session) {
-          setSession(data.session);
-          if (data.session.role === "customer" && data.session.customerId && !custParam) {
-            setActiveCustomerId(data.session.customerId);
-          }
+        const activeSession = data?.session || null;
+        setSession(activeSession);
+
+        if (activeSession?.role === "customer" && activeSession.customerId && !custParam) {
+          setActiveCustomerId(activeSession.customerId);
         }
 
-        const targetId = custParam || activeSession?.customerId;
-        if (activeSession?.role === "admin" || !targetId) {
-          fetch("/api/customers")
-            .then((r) => r.json())
+        if (activeSession?.role === "admin") {
+          fetch("/api/customers", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : []))
             .then((list) => {
               if (Array.isArray(list)) {
                 setCustomerList(list);
-                if (!targetId && list.length > 0) {
+                if (!custParam && list.length > 0) {
                   setActiveCustomerId(list[0].id);
                 }
               }
@@ -106,10 +107,9 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   }, [searchParams]);
 
-  // Fetch notifications for active customer
   useEffect(() => {
     if (!activeCustomerId) return;
-    fetch(`/api/notifications?customerId=${activeCustomerId}`)
+    fetch(`/api/notifications?customerId=${activeCustomerId}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => {
         if (Array.isArray(data)) setNotifications(data.slice(0, 8));
@@ -170,17 +170,20 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
     { label: "Profile", href: `/customer/profile${custQuery}`, icon: User },
   ];
 
+  const isMoreRouteActive =
+    pathname === "/customer/payments" || pathname === "/customer/profile";
+
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-slate-800 flex flex-col pb-24 md:pb-8 selection:bg-orange-500 selection:text-white">
-      {/* Top Warm Navigation Header (Responsive Mobile & Desktop) */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-orange-100 shadow-[0_2px_12px_-2px_rgba(28,25,23,0.05)]">
+    <div className="min-h-screen bg-[#FAF8F5] text-stone-900 flex flex-col pb-24 md:pb-8 selection:bg-thuso-600 selection:text-white">
+      {/* Top Warm Navigation Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/80 shadow-[0_2px_12px_-2px_rgba(24,28,36,0.05)]">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           {/* Brand Left */}
           <Link
             href={`/customer/dashboard${custQuery}`}
             className="flex items-center gap-2.5 shrink-0"
           >
-            <div className="bg-black border border-stone-800 rounded-xl p-1 sm:p-1.5 shadow-sm flex items-center justify-center shrink-0">
+            <div className="bg-[#181C24] border border-stone-800 rounded-xl p-1 sm:p-1.5 shadow-sm flex items-center justify-center shrink-0">
               <img
                 src="/logo.png"
                 alt="Thuso - Rakhi's Kitchen"
@@ -189,21 +192,21 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-extrabold tracking-tight text-slate-900 text-base leading-tight">
+                <span className="font-extrabold tracking-tight text-stone-900 text-base leading-tight">
                   THUSO
                 </span>
-                <span className="text-[9px] sm:text-[10px] font-bold tracking-wide uppercase px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded">
+                <span className="text-[10px] font-bold tracking-wide uppercase px-1.5 py-0.5 bg-amber-100 text-amber-900 rounded">
                   Rakhi&apos;s Kitchen
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 font-medium leading-tight">
+              <p className="text-[11px] text-stone-500 font-medium leading-tight">
                 Daily Fresh Tiffin Service
               </p>
             </div>
           </Link>
 
           {/* Desktop Center Navigation Pills */}
-          <nav className="hidden lg:flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-2xl border border-orange-100">
+          <nav className="hidden lg:flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-2xl border border-stone-200">
             {desktopNavLinks.map((link) => {
               const Icon = link.icon;
               const isActive = pathname === link.href.split("?")[0];
@@ -214,8 +217,8 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                   className={cn(
                     "flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all",
                     isActive
-                      ? "bg-gradient-to-r from-[#ea580c] to-amber-500 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-white"
+                      ? "bg-[#181C24] text-[#E5A93C] shadow-xs"
+                      : "text-stone-600 hover:text-stone-900 hover:bg-white"
                   )}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -225,9 +228,8 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          {/* Right Controls: Notification Bell, Avatar / Admin Switcher / Logout */}
+          {/* Right Controls */}
           <div className="flex items-center gap-2">
-            {/* Notification Bell */}
             <div className="relative">
               <button
                 type="button"
@@ -236,25 +238,25 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                   setNotifOpen(!notifOpen);
                   setDropdownOpen(false);
                 }}
-                className="w-9 h-9 rounded-full bg-slate-50 border border-slate-200/80 text-slate-600 flex items-center justify-center relative hover:bg-orange-50 hover:text-[#ea580c] transition-colors"
+                className="w-9 h-9 rounded-full bg-stone-50 border border-stone-200 text-stone-600 flex items-center justify-center relative hover:bg-amber-50 hover:text-amber-700 transition-colors"
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#ea580c] rounded-full ring-2 ring-white" />
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-600 rounded-full ring-2 ring-white" />
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-orange-100 py-2 z-50">
-                  <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">Kitchen Updates</span>
-                    <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
+                <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-stone-200 py-2 z-50">
+                  <div className="px-4 py-2 border-b border-stone-100 flex items-center justify-between">
+                    <span className="text-xs font-bold text-stone-900">Kitchen Updates</span>
+                    <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full">
                       {unreadCount} new
                     </span>
                   </div>
-                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-50">
+                  <div className="max-h-72 overflow-y-auto divide-y divide-stone-100">
                     {notifications.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-xs text-slate-400">
+                      <div className="px-4 py-6 text-center text-xs text-stone-400">
                         No updates yet.
                       </div>
                     ) : (
@@ -264,16 +266,16 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                           type="button"
                           onClick={() => handleMarkNotifRead(n.id)}
                           className={cn(
-                            "w-full text-left px-4 py-2.5 hover:bg-orange-50/40 transition-colors",
+                            "w-full text-left px-4 py-2.5 hover:bg-amber-50/40 transition-colors",
                             !n.is_read && "bg-amber-50/40"
                           )}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-slate-800">{n.title}</span>
-                            {!n.is_read && <span className="w-1.5 h-1.5 rounded-full bg-[#ea580c]" />}
+                            <span className="text-xs font-bold text-stone-800">{n.title}</span>
+                            {!n.is_read && <span className="w-1.5 h-1.5 rounded-full bg-amber-600" />}
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{n.message}</p>
-                          <div className="text-[10px] text-slate-400 mt-1">
+                          <p className="text-[11px] text-stone-500 mt-0.5 leading-snug">{n.message}</p>
+                          <div className="text-[11px] text-stone-400 mt-1">
                             {formatDateTime(n.created_at)}
                           </div>
                         </button>
@@ -288,17 +290,17 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
               <div className="flex items-center gap-2">
                 <Link
                   href={`/customer/profile${custQuery}`}
-                  className="flex items-center gap-2 pr-1 sm:pr-2.5 pl-1 py-1 rounded-full border border-orange-200 bg-orange-50/60 hover:bg-orange-100/70 transition-colors"
+                  className="flex items-center gap-2 pr-1 sm:pr-2.5 pl-1 py-1 rounded-full border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 transition-colors"
                   title="My Profile"
                 >
-                  <div className="w-8 h-8 rounded-full bg-[#feeedc] border border-[#fcd9b8] text-[#c2410c] font-extrabold text-xs flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full bg-[#181C24] text-[#E5A93C] font-extrabold text-xs flex items-center justify-center">
                     {getInitials(activeCustomer.name || session.name)}
                   </div>
                   <div className="hidden sm:block text-left text-xs leading-tight">
-                    <div className="font-bold text-slate-900 max-w-[110px] truncate">
+                    <div className="font-bold text-stone-900 max-w-[110px] truncate">
                       {activeCustomer.name || session.name}
                     </div>
-                    <div className="text-[10px] text-slate-500 font-mono">
+                    <div className="text-[11px] text-stone-500 font-mono">
                       {activeCustomer.customer_number || session.phone}
                     </div>
                   </div>
@@ -307,7 +309,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                 <button
                   onClick={handleLogout}
                   title="Sign Out"
-                  className="p-2 sm:px-3 sm:py-1.5 rounded-full sm:rounded-xl border border-slate-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50 text-xs font-semibold transition-colors flex items-center gap-1.5"
+                  className="p-2 sm:px-3 sm:py-1.5 rounded-full sm:rounded-xl border border-stone-200 text-stone-600 hover:text-rose-600 hover:bg-rose-50 text-xs font-semibold transition-colors flex items-center gap-1.5"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Logout</span>
@@ -321,28 +323,28 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                       setDropdownOpen(!dropdownOpen);
                       setNotifOpen(false);
                     }}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-orange-200 bg-orange-50/50 hover:bg-orange-100/60 transition-colors text-left"
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50/60 hover:bg-amber-100/60 transition-colors text-left"
                   >
-                    <div className="w-7 h-7 rounded-full bg-[#c2410c] text-white flex items-center justify-center text-xs font-bold">
+                    <div className="w-7 h-7 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs font-bold">
                       {getInitials(activeCustomer.name)}
                     </div>
                     <div className="hidden sm:block text-xs leading-tight">
-                      <div className="font-bold text-slate-900 flex items-center gap-1">
+                      <div className="font-bold text-stone-900 flex items-center gap-1">
                         <span className="max-w-[100px] truncate">{activeCustomer.name}</span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-200 text-slate-900 font-bold">
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-200 text-stone-900 font-bold">
                           PREVIEW
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-500 font-mono">
+                      <div className="text-[11px] text-stone-500 font-mono">
                         {activeCustomer.customer_number}
                       </div>
                     </div>
-                    <ChevronDown className="w-3 h-3 text-slate-400" />
+                    <ChevronDown className="w-3 h-3 text-stone-400" />
                   </button>
 
                   {dropdownOpen && (
-                    <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 max-h-96 overflow-y-auto">
-                      <div className="px-3 py-1.5 border-b border-slate-100 text-[11px] font-semibold uppercase text-slate-400">
+                    <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-stone-200 py-2 z-50 max-h-96 overflow-y-auto">
+                      <div className="px-3 py-1.5 border-b border-stone-100 text-[11px] font-semibold uppercase text-stone-400">
                         Switch Customer View
                       </div>
                       {customerList.map((cust) => (
@@ -350,28 +352,28 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                           key={cust.id}
                           onClick={() => handleSelectCustomer(cust.id)}
                           className={cn(
-                            "w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between hover:bg-orange-50/50 transition-colors",
+                            "w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between hover:bg-amber-50/50 transition-colors",
                             activeCustomerId === cust.id
                               ? "bg-amber-50 text-amber-900 font-semibold"
-                              : "text-slate-700"
+                              : "text-stone-700"
                           )}
                         >
                           <div>
                             <div>{cust.name}</div>
-                            <div className="text-[10px] text-slate-400 font-mono">
+                            <div className="text-[11px] text-stone-400 font-mono">
                               {cust.customer_number}
                             </div>
                           </div>
                           {activeCustomerId === cust.id && (
-                            <CheckCircle2 className="w-4 h-4 text-[#ea580c]" />
+                            <CheckCircle2 className="w-4 h-4 text-amber-600" />
                           )}
                         </button>
                       ))}
 
-                      <div className="pt-2 mt-1 border-t border-slate-100 px-3">
+                      <div className="pt-2 mt-1 border-t border-stone-100 px-3">
                         <Link
                           href="/admin/dashboard"
-                          className="block text-center py-1.5 text-xs text-[#c2410c] hover:underline font-semibold"
+                          className="block text-center py-1.5 text-xs text-amber-700 hover:underline font-semibold"
                         >
                           Return to Admin Dashboard →
                         </Link>
@@ -382,16 +384,16 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
 
                 <Link
                   href="/admin/dashboard"
-                  className="px-2.5 py-1.5 rounded-xl bg-[#181c24] text-white hover:bg-black text-xs font-bold transition-all shadow-xs flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-xl bg-[#181C24] text-white hover:bg-black text-xs font-bold transition-all shadow-xs flex items-center gap-1"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#E5A93C]" />
                   <span className="hidden sm:inline">Admin</span>
                 </Link>
 
                 <button
                   onClick={handleLogout}
                   title="Sign Out"
-                  className="p-2 rounded-xl border border-slate-200 text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                  className="p-2 rounded-xl border border-stone-200 text-stone-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -399,7 +401,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
             ) : (
               <Link
                 href="/login"
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#ea580c] to-amber-500 hover:from-[#c2410c] hover:to-amber-600 text-white text-xs font-bold transition-all shadow-sm"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-sm"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Sign In</span>
@@ -408,8 +410,8 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Tablet Secondary Tab Bar (md..lg where lg center pill bar is hidden) */}
-        <div className="hidden md:flex lg:hidden border-t border-orange-100/80 bg-[#FAF8F5] px-4 py-1.5 gap-1 overflow-x-auto">
+        {/* Tablet Secondary Tab Bar */}
+        <div className="hidden md:flex lg:hidden border-t border-stone-200/80 bg-[#FAF8F5] px-4 py-1.5 gap-1 overflow-x-auto">
           {desktopNavLinks.map((link) => {
             const Icon = link.icon;
             const isActive = pathname === link.href.split("?")[0];
@@ -420,8 +422,8 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
                 className={cn(
                   "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all",
                   isActive
-                    ? "bg-[#ea580c] text-white shadow-xs"
-                    : "text-slate-600 hover:bg-white hover:text-slate-900"
+                    ? "bg-[#181C24] text-[#E5A93C] shadow-xs"
+                    : "text-stone-600 hover:bg-white hover:text-stone-900"
                 )}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -437,46 +439,44 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar (Matching Stitch Design) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-2 flex items-center justify-around z-50 shadow-[0_-4px_20px_-2px_rgba(0,0,0,0.06)]">
-        {/* Today */}
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-stone-200 px-2 py-2 flex items-center justify-around z-50 shadow-[0_-4px_20px_-2px_rgba(0,0,0,0.06)]">
         <Link
           href={`/customer/dashboard${custQuery}`}
           className={cn(
             "flex flex-col items-center gap-1 px-2 transition-colors",
-            pathname === "/customer/dashboard" ? "text-[#c2410c]" : "text-slate-400 hover:text-slate-600"
+            pathname === "/customer/dashboard" ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
           )}
         >
           <div
             className={cn(
               "w-8 h-8 rounded-full flex items-center justify-center",
-              pathname === "/customer/dashboard" ? "bg-orange-100/80 text-[#c2410c]" : ""
+              pathname === "/customer/dashboard" ? "bg-amber-100 text-amber-800" : ""
             )}
           >
             <Utensils className="w-4 h-4" />
           </div>
-          <span className={cn("text-[10px] tracking-tight", pathname === "/customer/dashboard" ? "font-bold" : "font-medium")}>
+          <span className={cn("text-[11px] tracking-tight", pathname === "/customer/dashboard" ? "font-bold" : "font-medium")}>
             Today
           </span>
         </Link>
 
-        {/* Calendar */}
         <Link
           href={`/customer/calendar${custQuery}`}
           className={cn(
             "flex flex-col items-center gap-1 px-2 transition-colors",
-            pathname === "/customer/calendar" ? "text-[#c2410c]" : "text-slate-400 hover:text-slate-600"
+            pathname === "/customer/calendar" ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
           )}
         >
           <div
             className={cn(
               "w-8 h-8 rounded-full flex items-center justify-center",
-              pathname === "/customer/calendar" ? "bg-orange-100/80 text-[#c2410c]" : ""
+              pathname === "/customer/calendar" ? "bg-amber-100 text-amber-800" : ""
             )}
           >
             <CalendarDays className="w-4 h-4" />
           </div>
-          <span className={cn("text-[10px] tracking-tight", pathname === "/customer/calendar" ? "font-bold" : "font-medium")}>
+          <span className={cn("text-[11px] tracking-tight", pathname === "/customer/calendar" ? "font-bold" : "font-medium")}>
             Calendar
           </span>
         </Link>
@@ -488,48 +488,107 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
         >
           <div
             className={cn(
-              "w-12 h-12 rounded-full bg-gradient-to-tr from-[#c2410c] to-amber-500 text-white flex items-center justify-center shadow-lg group-active:scale-95 transition-transform",
-              pathname === "/customer/bills" && "ring-4 ring-orange-200"
+              "w-12 h-12 rounded-full bg-[#181C24] text-[#E5A93C] border-2 border-[#E5A93C] flex items-center justify-center shadow-lg group-active:scale-95 transition-transform",
+              pathname === "/customer/bills" && "ring-4 ring-amber-200"
             )}
           >
             <Wallet className="w-5 h-5" />
           </div>
-          <span className="text-[10px] font-bold text-[#c2410c] mt-1">Bills</span>
+          <span className="text-[11px] font-bold text-amber-800 mt-1">Bills</span>
         </Link>
 
-        {/* Support */}
         <Link
-          href={`/customer/dashboard${custQuery}#support`}
-          className="flex flex-col items-center gap-1 px-2 text-slate-400 hover:text-slate-600 transition-colors"
-        >
-          <div className="w-8 h-8 rounded-full flex items-center justify-center relative">
-            <Headset className="w-4 h-4" />
-            <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full absolute top-1.5 right-1.5" />
-          </div>
-          <span className="text-[10px] font-medium tracking-tight">Support</span>
-        </Link>
-
-        {/* Profile */}
-        <Link
-          href={`/customer/profile${custQuery}`}
+          href={`/customer/history${custQuery}`}
           className={cn(
             "flex flex-col items-center gap-1 px-2 transition-colors",
-            pathname === "/customer/profile" ? "text-[#c2410c]" : "text-slate-400 hover:text-slate-600"
+            pathname === "/customer/history" ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
           )}
         >
           <div
             className={cn(
               "w-8 h-8 rounded-full flex items-center justify-center",
-              pathname === "/customer/profile" ? "bg-orange-100/80 text-[#c2410c]" : ""
+              pathname === "/customer/history" ? "bg-amber-100 text-amber-800" : ""
             )}
           >
-            <User className="w-4 h-4" />
+            <History className="w-4 h-4" />
           </div>
-          <span className={cn("text-[10px] tracking-tight", pathname === "/customer/profile" ? "font-bold" : "font-medium")}>
-            Profile
+          <span className={cn("text-[11px] tracking-tight", pathname === "/customer/history" ? "font-bold" : "font-medium")}>
+            History
           </span>
         </Link>
+
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen(true)}
+          className={cn(
+            "flex flex-col items-center gap-1 px-2 transition-colors",
+            isMoreRouteActive ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
+          )}
+        >
+          <div
+            className={cn(
+              "w-8 h-8 rounded-full flex items-center justify-center",
+              isMoreRouteActive ? "bg-amber-100 text-amber-800" : ""
+            )}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </div>
+          <span className={cn("text-[11px] tracking-tight", isMoreRouteActive ? "font-bold" : "font-medium")}>
+            More
+          </span>
+        </button>
       </nav>
+
+      {/* Mobile "More" Sheet for Payments, Profile & Support */}
+      {mobileMoreOpen && (
+        <div
+          onClick={() => setMobileMoreOpen(false)}
+          className="md:hidden fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-end"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full bg-white rounded-t-3xl border-t border-stone-200 p-5 pb-8 space-y-3"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+              <span className="text-sm font-bold text-stone-900">Portal Menu</span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2">
+              <Link
+                href={`/customer/payments${custQuery}`}
+                onClick={() => setMobileMoreOpen(false)}
+                className="flex items-center gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-amber-50 font-semibold text-sm text-stone-800"
+              >
+                <CreditCard className="w-4 h-4 text-amber-700" />
+                <span>Payment Receipts</span>
+              </Link>
+              <Link
+                href={`/customer/profile${custQuery}`}
+                onClick={() => setMobileMoreOpen(false)}
+                className="flex items-center gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-amber-50 font-semibold text-sm text-stone-800"
+              >
+                <User className="w-4 h-4 text-amber-700" />
+                <span>My Profile &amp; Password</span>
+              </Link>
+              <Link
+                href={`/customer/dashboard${custQuery}#support`}
+                onClick={() => setMobileMoreOpen(false)}
+                className="flex items-center gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-amber-50 font-semibold text-sm text-stone-800"
+              >
+                <Headset className="w-4 h-4 text-emerald-700" />
+                <span>Kitchen Support &amp; FAQs</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -540,7 +599,13 @@ export default function CustomerLayout({
   children: React.ReactNode;
 }) {
   return (
-    <Suspense fallback={<div className="p-10 text-center text-xs text-stone-400">Loading customer portal...</div>}>
+    <Suspense
+      fallback={
+        <div className="max-w-6xl mx-auto p-6">
+          <KpiGridSkeleton count={3} />
+        </div>
+      }
+    >
       <CustomerPortalInner>{children}</CustomerPortalInner>
     </Suspense>
   );

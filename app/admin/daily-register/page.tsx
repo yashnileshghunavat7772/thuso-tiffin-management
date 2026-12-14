@@ -33,6 +33,8 @@ import {
   formatCurrency,
   cn,
 } from "@/lib/utils";
+import { useFeedback } from "@/components/ui/FeedbackProvider";
+import { TableRowsSkeleton } from "@/components/ui/Skeleton";
 
 interface DraftMark {
   status: DeliveryStatus;
@@ -41,6 +43,7 @@ interface DraftMark {
 }
 
 export default function DailyRegisterPage() {
+  const { toast, confirm } = useFeedback();
   const todayDate = getTodayDateIST();
   const [selectedDate, setSelectedDate] = useState<string>(todayDate);
   const [selectedMeal, setSelectedMeal] = useState<MealType>("lunch");
@@ -58,7 +61,6 @@ export default function DailyRegisterPage() {
 
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -70,9 +72,8 @@ export default function DailyRegisterPage() {
     }
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
+  const showToast = (msg: string, variant: "success" | "error" | "info" = "success") => {
+    toast(msg, variant);
   };
 
   // Fetch register data from Supabase without stale caching
@@ -249,24 +250,24 @@ export default function DailyRegisterPage() {
     showToast("Unsaved edits discarded.");
   };
 
-  // Mark all YES (Ordered) customers as Delivered (stages or saves cleanly without duplicates)
+  // Mark all YES (Ordered / Extra) customers as Delivered
   const handleMarkAllDelivered = async () => {
     const orderedIds = Array.from(
       new Set(
         mergedRows
-          .filter((r) => r.effectiveStatus === "ordered")
+          .filter((r) => r.effectiveStatus === "ordered" || r.effectiveStatus === "extra")
           .map((r) => r.customer.id)
       )
     );
 
     if (orderedIds.length === 0) {
-      showToast("No active YES (Ordered) meals pending delivery.");
+      showToast("No active YES or Extra meals pending delivery.", "info");
       return;
     }
 
     setSaving(true);
     try {
-      // Include any other unsaved marks + flip all ordered rows to delivered in ONE batch
+      // Include any other unsaved marks + flip all ordered/extra rows to delivered in ONE batch
       const marksMap = new Map<
         string,
         { customerId: string; status: DeliveryStatus; quantity: number; notes?: string }
@@ -282,7 +283,7 @@ export default function DailyRegisterPage() {
       }
 
       for (const r of mergedRows) {
-        if (r.effectiveStatus === "ordered") {
+        if (r.effectiveStatus === "ordered" || r.effectiveStatus === "extra") {
           marksMap.set(r.customer.id, {
             customerId: r.customer.id,
             status: "delivered",
@@ -306,41 +307,45 @@ export default function DailyRegisterPage() {
 
       if (res.ok) {
         showToast(
-          `Marked ${orderedIds.length} YES order(s) as DELIVERED! You can still edit any row anytime.`
+          `Marked ${orderedIds.length} active order(s) as DELIVERED! You can still edit any row anytime.`
         );
         await fetchRegister(selectedDate, selectedMeal);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to mark deliveries.", "error");
       }
     } catch (err) {
       console.error(err);
-      showToast("Failed to mark deliveries.");
+      showToast("Failed to mark deliveries.", "error");
     } finally {
       setSaving(false);
     }
   };
 
-  const tryChangeDate = (nextDate: string) => {
+  const tryChangeDate = async (nextDate: string) => {
+    if (!nextDate) return;
     if (dirtyCount > 0) {
-      if (
-        !window.confirm(
-          `You have ${dirtyCount} unsaved mark(s). Discard unsaved marks and switch date?`
-        )
-      ) {
-        return;
-      }
+      const ok = await confirm({
+        title: "Discard unsaved marks?",
+        message: `You have ${dirtyCount} unsaved mark(s). Discard them and switch to ${nextDate}?`,
+        confirmText: "Discard & Switch",
+        variant: "danger",
+      });
+      if (!ok) return;
     }
     setSelectedDate(nextDate);
   };
 
-  const tryChangeMeal = (nextMeal: MealType) => {
+  const tryChangeMeal = async (nextMeal: MealType) => {
     if (nextMeal === selectedMeal) return;
     if (dirtyCount > 0) {
-      if (
-        !window.confirm(
-          `You have ${dirtyCount} unsaved mark(s). Discard unsaved marks and switch meal?`
-        )
-      ) {
-        return;
-      }
+      const ok = await confirm({
+        title: "Discard unsaved marks?",
+        message: `You have ${dirtyCount} unsaved mark(s). Discard them and switch to ${nextMeal.toUpperCase()}?`,
+        confirmText: "Discard & Switch",
+        variant: "danger",
+      });
+      if (!ok) return;
     }
     setSelectedMeal(nextMeal);
   };
@@ -380,7 +385,9 @@ export default function DailyRegisterPage() {
   });
 
   // Calculate live kitchen counts from mergedRows (includes staged edits immediately)
-  const orderedCount = mergedRows.filter((r) => r.effectiveStatus === "ordered").length;
+  const orderedCount = mergedRows.filter(
+    (r) => r.effectiveStatus === "ordered" || r.effectiveStatus === "extra"
+  ).length;
   const deliveredCount = mergedRows.filter((r) => r.effectiveStatus === "delivered").length;
   const extraCount = mergedRows.reduce((sum, r) => {
     if (r.effectiveStatus === "extra") {
@@ -409,15 +416,7 @@ export default function DailyRegisterPage() {
   ).length;
 
   return (
-    <div className="space-y-6 pb-24">
-      {/* Toast message banner */}
-      {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-stone-700 animate-in fade-in slide-in-from-top-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
+    <div className="space-y-6 pb-36 md:pb-24">
       {/* Header: Title & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -674,9 +673,8 @@ export default function DailyRegisterPage() {
       {/* Customer Entry Table */}
       <div className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
         {loading ? (
-          <div className="py-16 text-center text-stone-400 flex flex-col items-center justify-center gap-2">
-            <RefreshCw className="w-6 h-6 animate-spin text-thuso-600" />
-            <span className="text-xs">Loading {selectedMeal} orders...</span>
+          <div className="p-5">
+            <TableRowsSkeleton rows={6} cols={4} />
           </div>
         ) : filteredRows.length === 0 ? (
           <div className="py-16 text-center text-stone-500">
@@ -738,10 +736,19 @@ export default function DailyRegisterPage() {
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-stone-400 font-medium flex items-center gap-1.5 mt-0.5">
+                      <div className="text-[11px] text-stone-400 font-medium flex items-center gap-1.5 mt-0.5 tabular-nums">
                         <span>{row.customer.customer_number}</span>
                         <span>•</span>
-                        <span>{formatCurrency(row.effectivePrice || 60)}</span>
+                        <span>
+                          {formatCurrency(
+                            (row.effectivePrice ?? 60) * Math.max(1, row.quantity || 1)
+                          )}
+                        </span>
+                        {row.quantity > 1 && (
+                          <span className="text-[10px] font-bold text-amber-700">
+                            (×{row.quantity})
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -985,7 +992,7 @@ export default function DailyRegisterPage() {
 
       {/* Floating Bottom Save Bar when there are unsaved changes */}
       {dirtyCount > 0 && (
-        <div className="fixed bottom-4 left-4 right-4 md:left-64 z-40">
+        <div className="fixed bottom-20 left-3 right-3 md:bottom-5 md:left-72 md:right-6 z-40">
           <div className="max-w-4xl mx-auto bg-[#181c24] text-white rounded-2xl px-4 sm:px-6 py-3.5 shadow-2xl border border-stone-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />

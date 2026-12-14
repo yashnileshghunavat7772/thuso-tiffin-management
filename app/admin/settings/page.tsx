@@ -16,12 +16,14 @@ import {
   Sparkles,
 } from "lucide-react";
 import { BusinessSettings } from "@/types";
+import { useFeedback } from "@/components/ui/FeedbackProvider";
+import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
 export default function BusinessSettingsPage() {
+  const { toast } = useFeedback();
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
 
   // Database health & backup state
   const [dbHealth, setDbHealth] = useState<any>(null);
@@ -29,14 +31,14 @@ export default function BusinessSettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchHealth = () => {
-    fetch("/api/database/health")
+    fetch("/api/database/health", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => setDbHealth(data))
       .catch(console.error);
   };
 
   useEffect(() => {
-    fetch("/api/settings")
+    fetch("/api/settings", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => setSettings(data))
       .catch(console.error)
@@ -58,12 +60,17 @@ export default function BusinessSettingsPage() {
       });
 
       if (res.ok) {
-        setToast("Settings saved successfully!");
-        setTimeout(() => setToast(null), 3000);
+        const updated = await res.json();
+        setSettings(updated);
+        toast("Settings saved successfully!", "success");
         fetchHealth();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        toast(err.error || "Failed to save settings.", "error");
       }
     } catch (err) {
       console.error(err);
+      toast("Network error while saving settings.", "error");
     } finally {
       setSaving(false);
     }
@@ -71,8 +78,7 @@ export default function BusinessSettingsPage() {
 
   const handleDownloadBackup = () => {
     window.open("/api/database/backup", "_blank");
-    setToast("Database backup downloaded!");
-    setTimeout(() => setToast(null), 3000);
+    toast("Database backup download started!", "success");
   };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -92,14 +98,14 @@ export default function BusinessSettingsPage() {
 
       const result = await res.json();
       if (res.ok) {
-        setToast(result.message || "Database restored successfully!");
+        toast(result.message || "Database restored successfully!", "success");
         fetchHealth();
-        setTimeout(() => window.location.reload(), 1500);
+        setTimeout(() => window.location.reload(), 1200);
       } else {
-        alert(result.error || "Failed to restore database");
+        toast(result.error || "Failed to restore database", "error");
       }
     } catch (err: any) {
-      alert("Invalid backup file: " + err.message);
+      toast("Invalid backup file: " + err.message, "error");
     } finally {
       setRestoring(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -107,17 +113,16 @@ export default function BusinessSettingsPage() {
   };
 
   if (loading || !settings) {
-    return <div className="py-20 text-center text-xs text-stone-400">Loading settings...</div>;
+    return (
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div className="h-8 w-52 rounded-lg bg-stone-200 animate-pulse" />
+        <CardsListSkeleton count={3} />
+      </div>
+    );
   }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
-      {toast && (
-        <div className="fixed top-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-stone-700">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{toast}</span>
-        </div>
-      )}
 
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-stone-900">Business Settings</h1>
@@ -267,6 +272,57 @@ export default function BusinessSettingsPage() {
               />
             </div>
           </div>
+
+          <div className="pt-3 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            <div>
+              <label className="block font-semibold text-stone-700 mb-1">Billing Cycle Day</label>
+              <input
+                type="number"
+                min={1}
+                max={28}
+                value={settings.billing_cycle_day ?? 1}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    billing_cycle_day: Math.min(28, Math.max(1, parseInt(e.target.value, 10) || 1)),
+                  })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-stone-200 tabular-nums"
+              />
+              <span className="text-[10px] text-stone-400 mt-1 block">Day of month (1-28)</span>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-stone-700 mb-1">Invoice Due Window (Days)</label>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={settings.due_days_after_issue ?? 7}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    due_days_after_issue: Math.min(60, Math.max(0, parseInt(e.target.value, 10) || 0)),
+                  })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-stone-200 tabular-nums"
+              />
+              <span className="text-[10px] text-stone-400 mt-1 block">Days after bill issue date</span>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-stone-700 mb-1">Date Format Preference</label>
+              <select
+                value={settings.date_format || "dd/MM/yyyy"}
+                onChange={(e) => setSettings({ ...settings, date_format: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white"
+              >
+                <option value="dd/MM/yyyy">DD/MM/YYYY (India Standard)</option>
+                <option value="dd MMM yyyy">14 Dec 2026</option>
+                <option value="yyyy-MM-dd">YYYY-MM-DD (ISO)</option>
+              </select>
+            </div>
+          </div>
         </div>
 
         <div className="flex justify-end">
@@ -377,24 +433,29 @@ export default function BusinessSettingsPage() {
           </button>
         </div>
 
-        {/* Vercel Cloud Persistence Info Box */}
-        <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-950 space-y-2">
-          <div className="flex items-center gap-2 font-bold text-amber-900">
-            <Cloud className="w-4 h-4 text-amber-700" />
-            <span>Hosting on Vercel? Keep your data permanently in the cloud:</span>
+        {/* Vercel Cloud Persistence Info Box (Collapsible for clean workspace) */}
+        <details className="rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-950">
+          <summary className="px-4 py-3 flex items-center justify-between gap-2 font-bold text-amber-900 cursor-pointer select-none">
+            <span className="flex items-center gap-2">
+              <Cloud className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>Cloud Sync &amp; Developer Setup (Supabase + Vercel)</span>
+            </span>
+            <span className="text-[10px] font-semibold text-amber-700 uppercase">Expand</span>
+          </summary>
+          <div className="px-4 pb-4 pt-1 space-y-2 border-t border-amber-200/60">
+            <p className="leading-relaxed text-amber-900/90">
+              Vercel serverless containers are stateless and recycle after being idle. To ensure your customers, registers, and invoices are <strong>never wiped</strong> on Vercel, connect a free Supabase cloud database:
+            </p>
+            <div className="bg-white/90 p-3 rounded-lg border border-amber-200 font-mono text-[11px] space-y-1 text-stone-800 overflow-x-auto">
+              <div>NEXT_PUBLIC_SUPABASE_URL = &quot;https://your-project.supabase.co&quot;</div>
+              <div>NEXT_PUBLIC_SUPABASE_ANON_KEY = &quot;your-anon-key&quot;</div>
+              <div>SUPABASE_SERVICE_ROLE_KEY = &quot;your-service-role-key&quot;</div>
+            </div>
+            <p className="text-[11px] text-amber-800">
+              Add these 3 keys to your <strong>Vercel Project &gt; Settings &gt; Environment Variables</strong>. The app automatically syncs all entries to the cloud.
+            </p>
           </div>
-          <p className="leading-relaxed text-amber-900/90">
-            Vercel serverless containers are stateless and recycle after being idle. To ensure your customers, registers, and invoices are <strong>never wiped</strong> on Vercel, connect a free Supabase cloud database:
-          </p>
-          <div className="bg-white/90 p-3 rounded-lg border border-amber-200 font-mono text-[11px] space-y-1 text-stone-800">
-            <div>NEXT_PUBLIC_SUPABASE_URL = &quot;https://your-project.supabase.co&quot;</div>
-            <div>NEXT_PUBLIC_SUPABASE_ANON_KEY = &quot;your-anon-key&quot;</div>
-            <div>SUPABASE_SERVICE_ROLE_KEY = &quot;your-service-role-key&quot;</div>
-          </div>
-          <p className="text-[11px] text-amber-800">
-            Add these 3 keys to your <strong>Vercel Project &gt; Settings &gt; Environment Variables</strong>. The app automatically syncs all entries to the cloud!
-          </p>
-        </div>
+        </details>
       </div>
     </div>
   );

@@ -258,6 +258,21 @@ export default function CateringOrdersPage() {
     fetchData();
   }, []);
 
+  useEffect(() => {
+    if (!isNewModalOpen && !editingOrder && !paymentOrder && !deletingOrder && !confirmChoiceOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsNewModalOpen(false);
+        setEditingOrder(null);
+        setPaymentOrder(null);
+        setDeletingOrder(null);
+        setConfirmChoiceOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isNewModalOpen, editingOrder, paymentOrder, deletingOrder, confirmChoiceOpen]);
+
   // Computed KPI Metrics
   const kpis = useMemo(() => {
     const activeOrders = orders.filter(

@@ -22,8 +22,10 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
   // Business info fallback to official template data
   const businessName = settings?.business_name || "Thuso – Rakhi's Kitchen";
   const tagline = settings?.tagline || "Fresh, Pure & Nutritious Homemade Meals Daily";
-  const phones = "Mob: 7875732006  |  7385843281";
-  const upiPhone = settings?.upi_id || "7875732006";
+  const primaryPhone = settings?.phone || "7875732006";
+  const altPhone = settings?.alternate_phone || "7385843281";
+  const phones = altPhone ? `Mob: ${primaryPhone}  |  ${altPhone}` : `Mob: ${primaryPhone}`;
+  const upiPhone = settings?.upi_id || primaryPhone;
   const acName = settings?.account_name || "Rakhi (Thuso Kitchen)";
 
   const rawItems = invoice.items && invoice.items.length > 0 ? invoice.items : [];
@@ -211,9 +213,15 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
               {businessName}
             </div>
             <div className="text-xs text-[#6E685F] leading-relaxed">
-              <div>Green Park, Lohegaon Wagholi Rd,</div>
-              <div>Opp. Yojna Poultry Farm, Lohegaon,</div>
-              <div>Pune – Maharashtra | {settings?.phone || "7875732006"}</div>
+              {settings?.address ? (
+                <div>{settings.address}</div>
+              ) : (
+                <>
+                  <div>Green Park, Lohegaon Wagholi Rd,</div>
+                  <div>Opp. Yojna Poultry Farm, Lohegaon,</div>
+                </>
+              )}
+              <div>Pune – Maharashtra | {primaryPhone}</div>
             </div>
           </div>
         </div>

@@ -251,20 +251,15 @@ export async function updateBusinessSettings(
 // ----------------------------------------------------------------------
 function formatCustomerRecord(c: any): Customer {
   if (!c) return c;
-  let password = c.password || c.phone?.replace(/[^0-9]/g, "").slice(-10) || "123456";
   let cleanNotes = c.delivery_notes || "";
   if (c.delivery_notes && c.delivery_notes.includes("<!--PWD:")) {
-    const match = c.delivery_notes.match(/<!--PWD:(.*?)-->/);
-    if (match && match[1]) {
-      password = match[1];
-    }
     cleanNotes = c.delivery_notes.replace(/<!--PWD:.*?-->/g, "").trim();
   }
+  const { password: _omitted, ...safeCustomer } = c;
   return {
-    ...c,
-    password,
+    ...safeCustomer,
     delivery_notes: cleanNotes,
-  };
+  } as Customer;
 }
 
 export async function getCustomers(filter?: {
@@ -358,7 +353,7 @@ export async function createCustomer(data: {
   extra_meal_rate?: number;
 }): Promise<{ customer: Customer; subscription: Subscription }> {
   const now = new Date().toISOString();
-  const todayStr = now.slice(0, 10);
+  const todayStr = getTodayDateIST();
   const customerId = crypto.randomUUID();
   const subscriptionId = crypto.randomUUID();
 
@@ -2493,8 +2488,11 @@ export async function generateInvoice(params: {
       ? params.invoiceDate
       : todayIst;
 
+  const settings = await getBusinessSettings();
+  const dueDays = Math.max(1, Number(settings?.due_days_after_issue ?? 7));
+
   const dueBase = new Date(`${resolvedInvoiceDate}T06:30:00.000Z`);
-  dueBase.setUTCDate(dueBase.getUTCDate() + 7);
+  dueBase.setUTCDate(dueBase.getUTCDate() + dueDays);
   const dueDateStr = dueBase.toISOString().slice(0, 10);
 
   const invoiceCreatedAt =
@@ -3520,11 +3518,12 @@ export async function getAdminDashboardStats() {
 function formatMonthLabelSafe(monthKey: string): string {
   const [y, m] = monthKey.split("-");
   if (!y || !m) return monthKey;
-  const d = new Date(Number(y), Number(m) - 1, 1);
+  const d = new Date(`${y}-${m.padStart(2, "0")}-01T00:00:00+05:30`);
   if (isNaN(d.getTime())) return monthKey;
   return new Intl.DateTimeFormat("en-IN", {
     month: "long",
     year: "numeric",
+    timeZone: "Asia/Kolkata",
   }).format(d);
 }
 
@@ -4414,16 +4413,31 @@ export async function changeCustomerPassword(
   oldPass: string,
   newPass: string
 ): Promise<{ success: boolean; error?: string }> {
-  const customer = await getCustomerById(customerId);
-  if (!customer) {
+  const supabase = getActiveSupabase();
+  let rawCustomer: any = null;
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("customers")
+      .select("*")
+      .eq("id", customerId)
+      .maybeSingle();
+    if (error) throw new Error(`Failed to load customer: ${error.message}`);
+    rawCustomer = data;
+  } else {
+    const store = loadLocalStore();
+    rawCustomer = store.customers.find((c) => c.id === customerId) || null;
+  }
+
+  if (!rawCustomer) {
     return { success: false, error: "Customer account not found" };
   }
 
-  let currentPass = customer.phone.replace(/[^0-9]/g, "").slice(-10) || "123456";
-  if ((customer as any).password) {
-    currentPass = (customer as any).password;
-  } else if (customer.delivery_notes && customer.delivery_notes.includes("<!--PWD:")) {
-    const match = customer.delivery_notes.match(/<!--PWD:(.*?)-->/);
+  const rawPhone = String(rawCustomer.phone || "");
+  let currentPass = rawPhone.replace(/[^0-9]/g, "").slice(-10) || "123456";
+  if (rawCustomer.password) {
+    currentPass = rawCustomer.password;
+  } else if (rawCustomer.delivery_notes && rawCustomer.delivery_notes.includes("<!--PWD:")) {
+    const match = rawCustomer.delivery_notes.match(/<!--PWD:(.*?)-->/);
     if (match && match[1]) {
       currentPass = match[1];
     }
@@ -4432,8 +4446,8 @@ export async function changeCustomerPassword(
   if (
     oldPass &&
     oldPass !== currentPass &&
-    oldPass !== customer.phone.replace(/[^0-9]/g, "") &&
-    oldPass !== customer.phone.replace(/[^0-9]/g, "").slice(-10)
+    oldPass !== rawPhone.replace(/[^0-9]/g, "") &&
+    oldPass !== rawPhone.replace(/[^0-9]/g, "").slice(-10)
   ) {
     return { success: false, error: "Current password does not match" };
   }
@@ -4442,10 +4456,9 @@ export async function changeCustomerPassword(
     return { success: false, error: "New password must be at least 4 characters" };
   }
 
-  const cleanNotes = (customer.delivery_notes || "").replace(/<!--PWD:.*?-->/g, "").trim();
+  const cleanNotes = (rawCustomer.delivery_notes || "").replace(/<!--PWD:.*?-->/g, "").trim();
   const updatedNotes = cleanNotes ? `${cleanNotes} <!--PWD:${newPass.trim()}-->` : `<!--PWD:${newPass.trim()}-->`;
 
-  const supabase = getActiveSupabase();
   if (supabase) {
     const { error } = await supabase
       .from("customers")
