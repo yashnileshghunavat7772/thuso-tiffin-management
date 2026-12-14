@@ -13,14 +13,42 @@ import {
   TrendingUp,
   ChevronRight,
   Plus,
+  X,
+  Search,
+  Phone,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  ExternalLink,
+  Clock,
 } from "lucide-react";
-import { formatCurrency, formatDate, getTodayDateIST } from "@/lib/utils";
+import { formatCurrency, formatDate, getTodayDateIST, cn } from "@/lib/utils";
 
 export default function AdminDashboardPage() {
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
+  // Pending Payments Modal State
+  const [pendingModalOpen, setPendingModalOpen] = useState(false);
+  const [pendingSearch, setPendingSearch] = useState("");
+  const [pendingMonthFilter, setPendingMonthFilter] = useState<"all" | "current" | "earlier">("all");
+  const [activePayRowId, setActivePayRowId] = useState<string | null>(null);
+  const [payMode, setPayMode] = useState<"paid" | "partially_paid">("paid");
+  const [payAmount, setPayAmount] = useState<string>("");
+  const [payMethod, setPayMethod] = useState<"upi" | "cash" | "bank_transfer">("upi");
+  const [payNotes, setPayNotes] = useState<string>("");
+  const [updatingInvoiceId, setUpdatingInvoiceId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
+
+  const showToast = (type: "success" | "error", message: string) => {
+    setToast({ type, message });
+    setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 4000);
+  };
+
   const todayStr = getTodayDateIST();
+  const currentMonthKey = todayStr.slice(0, 7);
   const currentMonthShort = useMemo(() => {
     const d = new Date(`${todayStr}T00:00:00+05:30`);
     return new Intl.DateTimeFormat("en-IN", {
@@ -43,6 +71,73 @@ export default function AdminDashboardPage() {
     window.addEventListener("focus", handleFocus);
     return () => window.removeEventListener("focus", handleFocus);
   }, []);
+
+  const pendingInvoices: any[] = stats?.pendingInvoices || [];
+  const totalPendingDues =
+    stats?.totalPendingDues !== undefined ? Number(stats.totalPendingDues) : Number(stats?.pendingDues || 0);
+  const pendingCount = stats?.pendingPaymentsCount ?? pendingInvoices.length;
+
+  const filteredPendingInvoices = useMemo(() => {
+    const q = pendingSearch.trim().toLowerCase();
+    return pendingInvoices.filter((inv) => {
+      if (pendingMonthFilter === "current" && inv.billing_month !== currentMonthKey) return false;
+      if (pendingMonthFilter === "earlier" && inv.billing_month === currentMonthKey) return false;
+      if (!q) return true;
+      return (
+        String(inv.customer?.name || "").toLowerCase().includes(q) ||
+        String(inv.customer?.phone || "").toLowerCase().includes(q) ||
+        String(inv.invoice_number || "").toLowerCase().includes(q) ||
+        String(inv.billing_month || "").toLowerCase().includes(q)
+      );
+    });
+  }, [pendingInvoices, pendingSearch, pendingMonthFilter, currentMonthKey]);
+
+  const openMarkPaidPanel = (inv: any, mode: "paid" | "partially_paid" = "paid") => {
+    setActivePayRowId(inv.id);
+    setPayMode(mode);
+    setPayAmount(String(inv.balance_due || 0));
+    setPayMethod("upi");
+    setPayNotes("");
+  };
+
+  const handleApplyStatusChange = async (
+    inv: any,
+    nextStatus: "paid" | "partially_paid" | "issued" | "overdue" | "cancelled",
+    opts?: { amount?: number; method?: string; notes?: string }
+  ) => {
+    setUpdatingInvoiceId(inv.id);
+    try {
+      const res = await fetch(`/api/invoices/${inv.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: nextStatus,
+          amount: opts?.amount,
+          paymentMethod: opts?.method || payMethod,
+          notes: opts?.notes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update payment status");
+      }
+
+      setActivePayRowId(null);
+      await fetchStats();
+      showToast(
+        "success",
+        nextStatus === "paid"
+          ? `${inv.invoice_number} (${inv.customer?.name || "Customer"}) marked Paid!`
+          : nextStatus === "partially_paid"
+            ? `Partial payment recorded for ${inv.invoice_number}`
+            : `${inv.invoice_number} status updated to ${nextStatus.replace("_", " ")}`
+      );
+    } catch (err: any) {
+      showToast("error", err.message || "Could not update payment status");
+    } finally {
+      setUpdatingInvoiceId(null);
+    }
+  };
 
   if (loading && !stats) {
     return (
@@ -222,10 +317,24 @@ export default function AdminDashboardPage() {
               </span>
             </div>
           </div>
-          <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] sm:text-xs text-slate-600 font-medium truncate">
-            <span>Pending Dues:</span>
-            <span className="font-bold text-rose-600">{formatCurrency(stats.pendingDues)}</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setPendingModalOpen(true)}
+            className="mt-3 -mx-1 px-2 py-1.5 rounded-lg border-t border-slate-100 bg-rose-50/60 hover:bg-rose-100/70 flex items-center justify-between text-[10px] sm:text-xs text-slate-700 font-semibold transition-colors cursor-pointer group w-[calc(100%+0.5rem)] text-left"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <span className="text-slate-700 group-hover:text-rose-900">Pending Payments</span>
+              {pendingCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[9px] font-bold">
+                  {pendingCount}
+                </span>
+              )}
+            </span>
+            <span className="flex items-center gap-1 font-extrabold text-rose-600 shrink-0">
+              <span>{formatCurrency(totalPendingDues)}</span>
+              <ChevronRight className="w-3.5 h-3.5 text-rose-500 group-hover:translate-x-0.5 transition-transform" />
+            </span>
+          </button>
         </article>
       </div>
 
@@ -326,13 +435,23 @@ export default function AdminDashboardPage() {
                 Verified customer payments with references
               </p>
             </div>
-            <Link
-              href="/admin/payments"
-              className="text-xs font-bold text-amber-600 hover:text-amber-700 flex items-center gap-0.5 shrink-0"
-            >
-              <span>View All</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </Link>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPendingModalOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>Pending ({pendingCount})</span>
+              </button>
+              <Link
+                href="/admin/payments"
+                className="text-xs font-bold text-amber-600 hover:text-amber-700 flex items-center gap-0.5 shrink-0"
+              >
+                <span>View All</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
 
           <div className="divide-y divide-slate-100">
@@ -384,6 +503,354 @@ export default function AdminDashboardPage() {
           All Systems Operational
         </span>
       </div>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={cn(
+            "fixed bottom-20 md:bottom-6 right-4 md:right-6 z-[60] flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-xl border text-xs sm:text-sm font-medium",
+            toast.type === "success"
+              ? "bg-emerald-950 text-emerald-50 border-emerald-700"
+              : "bg-rose-950 text-rose-50 border-rose-700"
+          )}
+        >
+          {toast.type === "success" ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          )}
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {/* Pending Payments Details & Status Update Modal */}
+      {pendingModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-4 sm:px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    Pending Payments Details
+                  </h2>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200">
+                    {pendingCount} {pendingCount === 1 ? "bill" : "bills"}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Total Pending:{" "}
+                  <span className="font-bold text-rose-600">{formatCurrency(totalPendingDues)}</span>{" "}
+                  • {currentMonthShort}:{" "}
+                  <span className="font-semibold text-slate-700">
+                    {formatCurrency(stats.pendingDues)}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Filter & Search Bar */}
+            <div className="px-4 sm:px-5 py-3 border-b border-slate-100 space-y-2.5 bg-white">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={pendingSearch}
+                  onChange={(e) => setPendingSearch(e.target.value)}
+                  placeholder="Search customer name, mobile, invoice #, or month (e.g. 2026-12)..."
+                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                {[
+                  { key: "all" as const, label: `All Pending (${pendingInvoices.length})` },
+                  {
+                    key: "current" as const,
+                    label: `${currentMonthShort} Only (${
+                      pendingInvoices.filter((i) => i.billing_month === currentMonthKey).length
+                    })`,
+                  },
+                  {
+                    key: "earlier" as const,
+                    label: `Earlier Months (${
+                      pendingInvoices.filter((i) => i.billing_month !== currentMonthKey).length
+                    })`,
+                  },
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setPendingMonthFilter(tab.key)}
+                    className={cn(
+                      "px-3 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap transition-colors",
+                      pendingMonthFilter === tab.key
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Pending Invoices List */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-slate-50/50">
+              {filteredPendingInvoices.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+                  <CheckCircle2 className="w-9 h-9 text-emerald-500 mx-auto mb-2" />
+                  <div className="text-sm font-bold text-slate-900">
+                    {pendingInvoices.length === 0
+                      ? "All payments are settled!"
+                      : "No pending payments match your filter"}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {pendingInvoices.length === 0
+                      ? "There are currently zero unpaid or partially paid invoices."
+                      : "Try clearing the search box or switching month filters."}
+                  </p>
+                </div>
+              ) : (
+                filteredPendingInvoices.map((inv) => {
+                  const isPaying = activePayRowId === inv.id;
+                  const isBusy = updatingInvoiceId === inv.id;
+
+                  return (
+                    <div
+                      key={inv.id}
+                      className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 shadow-2xs space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-900 text-amber-300">
+                              {inv.invoice_number}
+                            </span>
+                            <span
+                              className={cn(
+                                "text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border",
+                                inv.status === "partially_paid"
+                                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                                  : inv.status === "overdue"
+                                    ? "bg-rose-100 text-rose-800 border-rose-300"
+                                    : "bg-rose-50 text-rose-700 border-rose-200"
+                              )}
+                            >
+                              {inv.status === "partially_paid"
+                                ? "Partially Paid"
+                                : inv.status === "overdue"
+                                  ? "Overdue"
+                                  : "Pending / Issued"}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-500">
+                              Month: {inv.billing_month} • Due {formatDate(inv.due_date)}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                            <span className="font-bold text-sm sm:text-base text-slate-900">
+                              {inv.customer?.name || "Customer"}
+                            </span>
+                            {inv.customer?.phone && (
+                              <a
+                                href={`tel:${inv.customer.phone}`}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-amber-700"
+                              >
+                                <Phone className="w-3 h-3 text-slate-400" />
+                                {inv.customer.phone}
+                              </a>
+                            )}
+                          </div>
+
+                          {inv.items && inv.items.length > 0 && (
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {inv.items
+                                .map((it: any) => `${it.description} (${it.quantity})`)
+                                .join(", ")}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Balance Breakdown */}
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 bg-rose-50/70 sm:bg-transparent px-3 py-2 sm:p-0 rounded-lg border border-rose-100 sm:border-0 shrink-0">
+                          <div className="text-right">
+                            <div className="text-[10px] uppercase font-semibold text-slate-500">
+                              Balance Due
+                            </div>
+                            <div className="text-base sm:text-lg font-extrabold text-rose-600 leading-tight">
+                              {formatCurrency(inv.balance_due)}
+                            </div>
+                          </div>
+                          <div className="text-[11px] text-slate-500 text-right">
+                            Total {formatCurrency(inv.total_amount)}
+                            {Number(inv.paid_amount || 0) > 0 &&
+                              ` • Paid ${formatCurrency(inv.paid_amount)}`}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Controls Row */}
+                      <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <label className="text-[11px] font-semibold text-slate-500">
+                            Mark Status:
+                          </label>
+                          <select
+                            value={inv.status}
+                            disabled={isBusy}
+                            onChange={(e) => {
+                              const val = e.target.value as
+                                | "paid"
+                                | "partially_paid"
+                                | "issued"
+                                | "overdue"
+                                | "cancelled";
+                              if (val === "paid" || val === "partially_paid") {
+                                openMarkPaidPanel(inv, val);
+                              } else {
+                                handleApplyStatusChange(inv, val);
+                              }
+                            }}
+                            className="text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                          >
+                            <option value="issued">Pending / Issued</option>
+                            <option value="overdue">Overdue</option>
+                            <option value="partially_paid">Partially Paid...</option>
+                            <option value="paid">Paid (Full)...</option>
+                            <option value="cancelled">Cancelled / Waived</option>
+                          </select>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => openMarkPaidPanel(inv, "paid")}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Mark Paid</span>
+                          </button>
+
+                          <Link
+                            href={`/admin/invoices/${inv.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                          >
+                            <span>View Bill</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </Link>
+                        </div>
+                      </div>
+
+                      {/* Inline Payment Confirmation Drawer */}
+                      {isPaying && (
+                        <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-emerald-950">
+                              Confirm Payment Receipt
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setActivePayRowId(null)}
+                              className="text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                                Amount (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max={inv.balance_due}
+                                step="any"
+                                value={payAmount}
+                                onChange={(e) => {
+                                  setPayAmount(e.target.value);
+                                  const v = Number(e.target.value);
+                                  setPayMode(v < Number(inv.balance_due) ? "partially_paid" : "paid");
+                                }}
+                                className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-bold rounded-lg border border-emerald-300 bg-white"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                                Method
+                              </label>
+                              <select
+                                value={payMethod}
+                                onChange={(e) =>
+                                  setPayMethod(e.target.value as "upi" | "cash" | "bank_transfer")
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs sm:text-sm rounded-lg border border-emerald-300 bg-white"
+                              >
+                                <option value="upi">UPI</option>
+                                <option value="cash">Cash</option>
+                                <option value="bank_transfer">Bank Transfer</option>
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                                Note (Optional)
+                              </label>
+                              <input
+                                type="text"
+                                value={payNotes}
+                                onChange={(e) => setPayNotes(e.target.value)}
+                                placeholder="e.g., GPay received"
+                                className="w-full px-2.5 py-1.5 text-xs sm:text-sm rounded-lg border border-emerald-300 bg-white"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy || !Number(payAmount) || Number(payAmount) <= 0}
+                              onClick={() => {
+                                const amt = Number(payAmount);
+                                const fullDue = Number(inv.balance_due || 0);
+                                const mode = amt >= fullDue ? "paid" : "partially_paid";
+                                handleApplyStatusChange(inv, mode, {
+                                  amount: amt,
+                                  method: payMethod,
+                                  notes: payNotes.trim() || undefined,
+                                });
+                              }}
+                              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold disabled:opacity-60"
+                            >
+                              {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                              <span>
+                                {Number(payAmount) >= Number(inv.balance_due)
+                                  ? `Confirm Paid (${formatCurrency(Number(payAmount) || 0)})`
+                                  : `Record Partial (${formatCurrency(Number(payAmount) || 0)})`}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -2448,6 +2448,99 @@ export async function recordPayment(params: {
   return { ...payment, customer: store.customers.find((c) => c.id === params.customerId) };
 }
 
+export async function updateInvoicePaymentStatus(params: {
+  invoiceId: string;
+  status: "paid" | "partially_paid" | "issued" | "overdue" | "cancelled";
+  amount?: number;
+  paymentMethod?: string;
+  transactionId?: string;
+  notes?: string;
+}): Promise<Invoice | null> {
+  const existing = await getInvoiceById(params.invoiceId);
+  if (!existing) return null;
+
+  const balanceDue = Number(existing.balance_due || 0);
+
+  if (params.status === "paid") {
+    if (balanceDue > 0) {
+      await recordPayment({
+        customerId: existing.customer_id,
+        invoiceId: existing.id,
+        amount: balanceDue,
+        paymentMethod: params.paymentMethod || "upi",
+        transactionId: params.transactionId,
+        notes: params.notes || "Marked as Paid from Dashboard",
+      });
+    } else if (existing.status !== "paid") {
+      const supabase = getActiveSupabase();
+      const now = new Date().toISOString();
+      if (supabase) {
+        await supabase
+          .from("invoices")
+          .update({ status: "paid", balance_due: 0, updated_at: now })
+          .eq("id", existing.id);
+      } else {
+        const store = loadLocalStore();
+        const idx = store.invoices.findIndex((i) => i.id === existing.id);
+        if (idx >= 0) {
+          store.invoices[idx] = { ...store.invoices[idx], status: "paid", balance_due: 0, updated_at: now };
+          saveLocalStore(store);
+        }
+      }
+    }
+    return getInvoiceById(existing.id);
+  }
+
+  if (params.status === "partially_paid") {
+    const requested = Number(params.amount || 0);
+    if (!requested || requested <= 0) {
+      throw new Error("Please enter a valid payment amount greater than zero.");
+    }
+    const payAmt = balanceDue > 0 ? Math.min(balanceDue, requested) : requested;
+    await recordPayment({
+      customerId: existing.customer_id,
+      invoiceId: existing.id,
+      amount: payAmt,
+      paymentMethod: params.paymentMethod || "upi",
+      transactionId: params.transactionId,
+      notes: params.notes || "Partial payment recorded from Dashboard",
+    });
+    return getInvoiceById(existing.id);
+  }
+
+  // Update invoice status directly (issued, overdue, cancelled)
+  const supabase = getActiveSupabase();
+  const now = new Date().toISOString();
+  if (supabase) {
+    const { error } = await supabase
+      .from("invoices")
+      .update({
+        status: params.status,
+        ...(params.notes !== undefined ? { notes: params.notes } : {}),
+        updated_at: now,
+      })
+      .eq("id", existing.id);
+
+    if (error) {
+      throw new Error(`Failed to update invoice status: ${error.message}`);
+    }
+  } else {
+    const store = loadLocalStore();
+    const idx = store.invoices.findIndex((i) => i.id === existing.id);
+    if (idx >= 0) {
+      store.invoices[idx] = {
+        ...store.invoices[idx],
+        status: params.status,
+        ...(params.notes !== undefined ? { notes: params.notes } : {}),
+        updated_at: now,
+      };
+      saveLocalStore(store);
+    }
+  }
+
+  return getInvoiceById(existing.id);
+}
+
 // ----------------------------------------------------------------------
 // NOTIFICATIONS & AUDIT LOGS
 // ----------------------------------------------------------------------
@@ -2580,14 +2673,21 @@ export async function getAdminDashboardStats() {
       { data: allCusts, error: cErr },
       { data: todayDeliveries, error: dErr },
       { data: monthInvoices },
+      { data: rawPendingInvoices },
       { data: recentPayments },
     ] = await Promise.all([
       supabase.from("customers").select("id, status, join_date"),
       supabase.from("delivery_records").select("*").eq("delivery_date", todayStr),
       supabase
         .from("invoices")
-        .select("total_amount, paid_amount, balance_due")
+        .select("total_amount, paid_amount, balance_due, status")
         .eq("billing_month", currentMonth),
+      supabase
+        .from("invoices")
+        .select("*, items:invoice_items(*), customer:customers(*)")
+        .gt("balance_due", 0)
+        .neq("status", "cancelled")
+        .order("created_at", { ascending: false }),
       supabase
         .from("payments")
         .select("*, customer:customers(*)")
@@ -2636,10 +2736,18 @@ export async function getAdminDashboardStats() {
 
     const totalMealsDeliveredToday = lunchDelivered + dinnerDelivered;
 
-    const invoices = monthInvoices || [];
+    const invoices = (monthInvoices || []).filter((inv: any) => inv.status !== "cancelled");
     const monthlyRevenue = invoices.reduce((sum: number, inv: any) => sum + Number(inv.total_amount || 0), 0);
     const collectedPayments = invoices.reduce((sum: number, inv: any) => sum + Number(inv.paid_amount || 0), 0);
     const pendingDues = invoices.reduce((sum: number, inv: any) => sum + Number(inv.balance_due || 0), 0);
+
+    const pendingInvoices = ((rawPendingInvoices || []) as any[])
+      .map(formatInvoiceRecord)
+      .filter((inv) => Number(inv.balance_due || 0) > 0 && inv.status !== "cancelled");
+    const totalPendingDues = pendingInvoices.reduce(
+      (sum, inv) => sum + Number(inv.balance_due || 0),
+      0
+    );
 
     return {
       totalCustomers,
@@ -2653,6 +2761,9 @@ export async function getAdminDashboardStats() {
       monthlyRevenue,
       collectedPayments,
       pendingDues,
+      totalPendingDues,
+      pendingPaymentsCount: pendingInvoices.length,
+      pendingInvoices,
       recentPayments: recentPayments || [],
     };
   }
@@ -2682,10 +2793,26 @@ export async function getAdminDashboardStats() {
 
   const totalMealsDeliveredToday = lunchDelivered + dinnerDelivered;
 
-  const novInvoices = store.invoices.filter((inv) => inv.billing_month === currentMonth);
+  const novInvoices = store.invoices.filter(
+    (inv) => inv.billing_month === currentMonth && inv.status !== "cancelled"
+  );
   const monthlyRevenue = novInvoices.reduce((sum, inv) => sum + inv.total_amount, 0);
   const collectedPayments = novInvoices.reduce((sum, inv) => sum + inv.paid_amount, 0);
   const pendingDues = novInvoices.reduce((sum, inv) => sum + inv.balance_due, 0);
+
+  const pendingInvoices = store.invoices
+    .filter((inv) => Number(inv.balance_due || 0) > 0 && inv.status !== "cancelled")
+    .map((inv) =>
+      formatInvoiceRecord({
+        ...inv,
+        customer: store.customers.find((c) => c.id === inv.customer_id),
+      })
+    )
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const totalPendingDues = pendingInvoices.reduce(
+    (sum, inv) => sum + Number(inv.balance_due || 0),
+    0
+  );
 
   const recentPayments = store.payments
     .slice(-5)
@@ -2707,6 +2834,9 @@ export async function getAdminDashboardStats() {
     monthlyRevenue,
     collectedPayments,
     pendingDues,
+    totalPendingDues,
+    pendingPaymentsCount: pendingInvoices.length,
+    pendingInvoices,
     recentPayments,
   };
 }
