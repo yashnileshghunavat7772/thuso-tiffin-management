@@ -21,6 +21,8 @@ import {
   User,
   Phone,
   ChefHat,
+  UserPlus,
+  X,
 } from "lucide-react";
 import { Customer, Invoice, Subscription } from "@/types";
 import { formatCurrency, formatDate, getTodayDateIST, cn } from "@/lib/utils";
@@ -63,6 +65,12 @@ export default function BillingEnginePage() {
   const [quickExtraRate, setQuickExtraRate] = useState<number>(70);
 
   // Catering Business Bill Fields
+  const [cateringSearch, setCateringSearch] = useState<string>("");
+  const [cateringSelectedCustomerId, setCateringSelectedCustomerId] = useState<string>("");
+  const [cateringChoiceMode, setCateringChoiceMode] = useState<
+    "add_to_customers" | "bill_only" | null
+  >(null);
+  const [cateringConfirmOpen, setCateringConfirmOpen] = useState<boolean>(false);
   const [cateringName, setCateringName] = useState<string>("");
   const [cateringPhone, setCateringPhone] = useState<string>("");
   const [cateringDate, setCateringDate] = useState<string>(todayIso);
@@ -133,7 +141,7 @@ export default function BillingEnginePage() {
     );
   }, [customers, customerSearch]);
 
-  // Keep selectedCustomerId synced if search narrows down list
+    // Keep selectedCustomerId synced if search narrows down list
   useEffect(() => {
     if (
       filteredCustomers.length > 0 &&
@@ -142,6 +150,105 @@ export default function BillingEnginePage() {
       setSelectedCustomerId(filteredCustomers[0].id);
     }
   }, [filteredCustomers, selectedCustomerId]);
+
+  // Catering customer search & exact existing customer detection
+  const cateringSearchMatches = useMemo(() => {
+    const q = cateringSearch.trim().toLowerCase();
+    if (!q) return [];
+    return customers
+      .filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.phone.toLowerCase().includes(q) ||
+          c.customer_number.toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [customers, cateringSearch]);
+
+  const linkedCateringCustomer = useMemo(() => {
+    if (cateringSelectedCustomerId) {
+      return customers.find((c) => c.id === cateringSelectedCustomerId) || null;
+    }
+    const cleanName = cateringName.trim().toLowerCase();
+    const cleanPhone = cateringPhone.replace(/[^0-9]/g, "").slice(-10);
+    if (!cleanName || cleanPhone.length < 10) return null;
+    return (
+      customers.find(
+        (c) =>
+          c.name.trim().toLowerCase() === cleanName &&
+          (c.phone || "").replace(/[^0-9]/g, "").slice(-10) === cleanPhone
+      ) || null
+    );
+  }, [customers, cateringSelectedCustomerId, cateringName, cateringPhone]);
+
+  const submitCateringInvoice = async (
+    chosenMode: "existing" | "add_to_customers" | "bill_only",
+    validCateringItems: Array<{ description: string; quantity: number; unit: string; unit_price: number }>
+  ) => {
+    setLoading(true);
+    setError(null);
+    setSuccessInvoiceId(null);
+    setGeneratedInvoice(null);
+    try {
+      const eventDate = cateringDate || todayIso;
+      const payload = {
+        mode: "catering" as const,
+        ...(chosenMode === "existing" && linkedCateringCustomer
+          ? { customerId: linkedCateringCustomer.id }
+          : {}),
+        cateringCustomerMode: chosenMode,
+        cateringCustomerName: cateringName.trim(),
+        cateringCustomerPhone: cateringPhone.trim(),
+        cateringAddress: cateringAddress.trim() || undefined,
+        billingMonth: eventDate.slice(0, 7) || billingMonth,
+        invoiceDate: billDateMode === "today" ? todayIso : customBillDate || todayIso,
+        periodStart: eventDate,
+        periodEnd: eventDate,
+        orderType: orderType === "Daily Tiffin" ? "Catering Order" : orderType,
+        discount: Number(discount) || 0,
+        deliveryCharges: Number(deliveryCharges) || 0,
+        gstPercent: Number(gstPercent) || 0,
+        advancePaid: Number(advancePaid) || 0,
+        customItems: validCateringItems.map((it) => ({
+          description: it.description.trim(),
+          quantity: Number(it.quantity) || 1,
+          unit: it.unit.trim() || undefined,
+          unit_price: Number(it.unit_price) || 0,
+        })),
+        notes: notes.trim() || undefined,
+      };
+
+      const res = await fetch("/api/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok) {
+        const inv = await res.json();
+        setSuccessInvoiceId(inv.id);
+        setGeneratedInvoice(inv);
+        if (chosenMode === "add_to_customers") {
+          fetch("/api/customers", { cache: "no-store" })
+            .then((r) => r.json())
+            .then((list) => {
+              if (Array.isArray(list)) setCustomers(list);
+            })
+            .catch(() => {});
+          showToast(`Added ${cateringName.trim()} to Customer List & generated ${inv.invoice_number}!`);
+        } else {
+          showToast(`Catering Bill ${inv.invoice_number} created for ${cateringName.trim()}!`);
+        }
+      } else {
+        const err = await res.json();
+        setError(err.error || "Failed to generate catering invoice");
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to generate catering invoice");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // Optional extra items for catering / party orders
   const [extraItems, setExtraItems] = useState<
@@ -316,46 +423,20 @@ export default function BillingEnginePage() {
           return;
         }
 
-        const eventDate = cateringDate || todayIso;
-        const payload = {
-          mode: "catering" as const,
-          cateringCustomerName: cateringName.trim(),
-          cateringCustomerPhone: cateringPhone.trim(),
-          cateringAddress: cateringAddress.trim() || undefined,
-          billingMonth: eventDate.slice(0, 7) || billingMonth,
-          invoiceDate: billDateMode === "today" ? todayIso : customBillDate || todayIso,
-          periodStart: eventDate,
-          periodEnd: eventDate,
-          orderType: orderType === "Daily Tiffin" ? "Catering Order" : orderType,
-          discount: Number(discount) || 0,
-          deliveryCharges: Number(deliveryCharges) || 0,
-          gstPercent: Number(gstPercent) || 0,
-          advancePaid: Number(advancePaid) || 0,
-          customItems: validCateringItems.map((it) => ({
-            description: it.description.trim(),
-            quantity: Number(it.quantity) || 1,
-            unit: it.unit.trim() || undefined,
-            unit_price: Number(it.unit_price) || 0,
-          })),
-          notes: notes.trim() || undefined,
-        };
-
-        const res = await fetch("/api/invoices", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-
-        if (res.ok) {
-          const inv = await res.json();
-          setSuccessInvoiceId(inv.id);
-          setGeneratedInvoice(inv);
-          showToast(`Catering Bill ${inv.invoice_number} created for ${cateringName.trim()}!`);
-        } else {
-          const err = await res.json();
-          setError(err.error || "Failed to generate catering invoice");
+        if (linkedCateringCustomer) {
+          setLoading(false);
+          await submitCateringInvoice("existing", validCateringItems);
+          return;
         }
+
+        if (!cateringChoiceMode) {
+          setLoading(false);
+          setCateringConfirmOpen(true);
+          return;
+        }
+
         setLoading(false);
+        await submitCateringInvoice(cateringChoiceMode, validCateringItems);
         return;
       }
 
@@ -732,32 +813,133 @@ export default function BillingEnginePage() {
           ) : (
             /* SECTION C: CATERING BUSINESS BILL */
             <div className="space-y-5">
-              {/* Catering Customer Details */}
+              {/* Catering Customer Search & Details */}
               <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-stone-900">
                     <ChefHat className="w-4 h-4 text-amber-700" />
                     <span>Catering Customer Details</span>
                   </div>
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const picked = customers.find((c) => c.id === e.target.value);
-                      if (picked) {
-                        setCateringName(picked.name);
-                        setCateringPhone(picked.phone);
-                        if (picked.address) setCateringAddress(picked.address);
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-amber-200 bg-white text-[11px] font-semibold text-stone-700 cursor-pointer"
-                  >
-                    <option value="">Optional: Fill from existing customer...</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} — {c.phone}
-                      </option>
-                    ))}
-                  </select>
+                  {linkedCateringCustomer && (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>
+                        From Customer List: {linkedCateringCustomer.customer_number}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCateringSelectedCustomerId("");
+                          setCateringSearch("");
+                          setCateringChoiceMode(null);
+                        }}
+                        className="ml-1 text-emerald-900 hover:text-rose-700"
+                        title="Unlink existing customer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Search From Customer List */}
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-semibold text-stone-700">
+                    Search Customer from Customer List
+                  </label>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={cateringSearch}
+                      onChange={(e) => setCateringSearch(e.target.value)}
+                      placeholder="Search existing customer by name, mobile, or THU-ID..."
+                      className="w-full pl-8 pr-8 py-2 rounded-xl border border-amber-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-amber-600"
+                    />
+                    {cateringSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setCateringSearch("")}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {cateringSearch.trim() && (
+                    <div className="bg-white rounded-xl border border-amber-200 shadow-sm overflow-hidden divide-y divide-stone-100">
+                      {cateringSearchMatches.length > 0 ? (
+                        cateringSearchMatches.map((cust) => (
+                          <button
+                            key={cust.id}
+                            type="button"
+                            onClick={() => {
+                              setCateringSelectedCustomerId(cust.id);
+                              setCateringName(cust.name);
+                              setCateringPhone(cust.phone);
+                              setCateringAddress(cust.address || "");
+                              setCateringSearch("");
+                              setCateringChoiceMode(null);
+                            }}
+                            className="w-full px-3 py-2 text-left flex items-center justify-between hover:bg-amber-50 transition-colors text-xs"
+                          >
+                            <div>
+                              <span className="font-bold text-stone-900">{cust.name}</span>
+                              <span className="text-stone-500 ml-2 font-mono text-[11px]">
+                                ({cust.customer_number})
+                              </span>
+                            </div>
+                            <span className="text-stone-600 font-mono text-[11px]">
+                              {cust.phone}
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-amber-50/60 text-xs">
+                          <span className="text-stone-700 font-medium">
+                            &ldquo;{cateringSearch.trim()}&rdquo; is not in your Customer List.
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const q = cateringSearch.trim();
+                                if (/^\d{6,}$/.test(q.replace(/\s+/g, ""))) {
+                                  setCateringPhone(q);
+                                } else {
+                                  setCateringName(q);
+                                }
+                                setCateringSelectedCustomerId("");
+                                setCateringChoiceMode("add_to_customers");
+                                setCateringSearch("");
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px]"
+                            >
+                              + Add to Customer List
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const q = cateringSearch.trim();
+                                if (/^\d{6,}$/.test(q.replace(/\s+/g, ""))) {
+                                  setCateringPhone(q);
+                                } else {
+                                  setCateringName(q);
+                                }
+                                setCateringSelectedCustomerId("");
+                                setCateringChoiceMode("bill_only");
+                                setCateringSearch("");
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 font-semibold text-[11px]"
+                            >
+                              Bill Only (Don&apos;t Add)
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -771,7 +953,10 @@ export default function BillingEnginePage() {
                         type="text"
                         required
                         value={cateringName}
-                        onChange={(e) => setCateringName(e.target.value)}
+                        onChange={(e) => {
+                          setCateringName(e.target.value);
+                          setCateringSelectedCustomerId("");
+                        }}
                         placeholder="Enter customer full name"
                         className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-amber-600"
                       />
@@ -788,7 +973,10 @@ export default function BillingEnginePage() {
                         type="tel"
                         required
                         value={cateringPhone}
-                        onChange={(e) => setCateringPhone(e.target.value)}
+                        onChange={(e) => {
+                          setCateringPhone(e.target.value);
+                          setCateringSelectedCustomerId("");
+                        }}
                         placeholder="e.g. 9876543210"
                         className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-amber-600"
                       />
@@ -820,6 +1008,43 @@ export default function BillingEnginePage() {
                     />
                   </div>
                 </div>
+
+                {/* Explicit Prompt for Non-Roster Customer */}
+                {!linkedCateringCustomer && (cateringName.trim() || cateringPhone.trim()) && (
+                  <div className="p-3 rounded-xl bg-white border border-amber-300 space-y-2">
+                    <div className="text-xs font-bold text-stone-800">
+                      This customer is not in your Customer Section. Would you like to add them?
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCateringChoiceMode("add_to_customers")}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all",
+                          cateringChoiceMode === "add_to_customers"
+                            ? "bg-amber-600 text-white border-amber-600 shadow-xs"
+                            : "bg-stone-50 text-stone-700 border-stone-200 hover:bg-amber-50"
+                        )}
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Add to Customer List &amp; Make Bill</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCateringChoiceMode("bill_only")}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all",
+                          cateringChoiceMode === "bill_only"
+                            ? "bg-stone-900 text-amber-300 border-stone-900 shadow-xs"
+                            : "bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100"
+                        )}
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        <span>Make Bill Only (Don&apos;t Add to Customers)</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Catering Items Taken */}
@@ -1470,6 +1695,77 @@ export default function BillingEnginePage() {
         initialMode={shareModalMode}
         onNotify={showToast}
       />
+
+      {/* Ask to Add New Catering Customer or Bill Only Modal */}
+      {cateringConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+                <UserPlus className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-stone-900">
+                  Customer Not in Customer List
+                </h3>
+                <p className="text-xs text-stone-600 mt-1 leading-relaxed">
+                  <strong>{cateringName.trim()}</strong> ({cateringPhone.trim()}) is not in your
+                  Customer Section. Do you want to add them to your Customer List, or make this
+                  bill without adding them?
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  const validItems = cateringItems.filter(
+                    (it) =>
+                      it.description.trim() &&
+                      (Number(it.quantity) || 0) > 0 &&
+                      (Number(it.unit_price) || 0) > 0
+                  );
+                  setCateringChoiceMode("add_to_customers");
+                  setCateringConfirmOpen(false);
+                  await submitCateringInvoice("add_to_customers", validItems);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-bold shadow-xs"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Yes, Add to Customer Section &amp; Make Bill</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const validItems = cateringItems.filter(
+                    (it) =>
+                      it.description.trim() &&
+                      (Number(it.quantity) || 0) > 0 &&
+                      (Number(it.unit_price) || 0) > 0
+                  );
+                  setCateringChoiceMode("bill_only");
+                  setCateringConfirmOpen(false);
+                  await submitCateringInvoice("bill_only", validItems);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-black text-amber-300 text-xs sm:text-sm font-bold"
+              >
+                <Receipt className="w-4 h-4" />
+                <span>No, Make Bill Without Adding to Customers</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCateringConfirmOpen(false)}
+                className="w-full px-4 py-2 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

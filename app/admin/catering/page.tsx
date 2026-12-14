@@ -25,8 +25,10 @@ import {
   RefreshCw,
   UtensilsCrossed,
   Sparkles,
+  UserPlus,
+  Receipt,
 } from "lucide-react";
-import { BusinessSettings, Invoice } from "@/types";
+import { BusinessSettings, Customer, Invoice } from "@/types";
 import { formatCurrency, formatDate, cn } from "@/lib/utils";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
@@ -162,6 +164,14 @@ export default function CateringOrdersPage() {
   };
 
   // New Order Modal State
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [selectedExistingCustomerId, setSelectedExistingCustomerId] = useState("");
+  const [customerChoiceMode, setCustomerChoiceMode] = useState<
+    "add_to_customers" | "bill_only" | null
+  >(null);
+  const [confirmChoiceOpen, setConfirmChoiceOpen] = useState(false);
+
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [customerName, setCustomerName] = useState("");
@@ -213,9 +223,10 @@ export default function CateringOrdersPage() {
     else setRefreshing(true);
 
     try {
-      const [ordersRes, settingsRes] = await Promise.all([
+      const [ordersRes, settingsRes, custRes] = await Promise.all([
         fetch("/api/catering", { cache: "no-store" }),
         fetch("/api/settings", { cache: "no-store" }).catch(() => null),
+        fetch("/api/customers", { cache: "no-store" }).catch(() => null),
       ]);
 
       if (!ordersRes.ok) {
@@ -229,6 +240,11 @@ export default function CateringOrdersPage() {
       if (settingsRes && settingsRes.ok) {
         const settingsData = await settingsRes.json();
         setSettings(settingsData);
+      }
+
+      if (custRes && custRes.ok) {
+        const custList = await custRes.json();
+        if (Array.isArray(custList)) setCustomers(custList);
       }
     } catch (err: any) {
       showToast("error", err.message || "Could not load catering orders");
@@ -313,7 +329,39 @@ export default function CateringOrdersPage() {
     };
   }, [items, discount, deliveryCharges, gstPercent, advancePaid]);
 
+  const cateringSearchMatches = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return [];
+    return customers
+      .filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.phone.toLowerCase().includes(q) ||
+          c.customer_number.toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [customers, customerSearch]);
+
+  const linkedCustomer = useMemo(() => {
+    if (selectedExistingCustomerId) {
+      return customers.find((c) => c.id === selectedExistingCustomerId) || null;
+    }
+    const cleanName = customerName.trim().toLowerCase();
+    const cleanPhone = customerPhone.replace(/[^0-9]/g, "").slice(-10);
+    if (!cleanName || cleanPhone.length < 10) return null;
+    return (
+      customers.find(
+        (c) =>
+          c.name.trim().toLowerCase() === cleanName &&
+          (c.phone || "").replace(/[^0-9]/g, "").slice(-10) === cleanPhone
+      ) || null
+    );
+  }, [customers, selectedExistingCustomerId, customerName, customerPhone]);
+
   const resetNewOrderForm = () => {
+    setCustomerSearch("");
+    setSelectedExistingCustomerId("");
+    setCustomerChoiceMode(null);
     setCustomerName("");
     setCustomerPhone("");
     setEventDate(getTodayDateString());
@@ -343,36 +391,20 @@ export default function CateringOrdersPage() {
     setItems((prev) => (prev.length > 1 ? prev.filter((row) => row.id !== id) : prev));
   };
 
-  const handleCreateOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customerName.trim()) {
-      showToast("error", "Please enter the customer name.");
-      return;
-    }
-    if (!customerPhone.trim()) {
-      showToast("error", "Please enter the customer mobile number.");
-      return;
-    }
-    const validItems = items
-      .filter((it) => it.description.trim() && Number(it.quantity) > 0 && Number(it.unit_price) >= 0)
-      .map((it) => ({
-        description: it.description.trim(),
-        quantity: Number(it.quantity) || 1,
-        unit: it.unit.trim() || undefined,
-        unit_price: Number(it.unit_price) || 0,
-      }));
-
-    if (validItems.length === 0) {
-      showToast("error", "Please add at least one valid menu item with a name and rate.");
-      return;
-    }
-
+  const submitCateringOrder = async (
+    chosenMode: "existing" | "add_to_customers" | "bill_only",
+    validItems: Array<{ description: string; quantity: number; unit?: string; unit_price: number }>
+  ) => {
     setCreatingOrder(true);
     try {
       const res = await fetch("/api/catering", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(chosenMode === "existing" && linkedCustomer
+            ? { customerId: linkedCustomer.id }
+            : {}),
+          cateringCustomerMode: chosenMode,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           venue: venue.trim(),
@@ -399,6 +431,14 @@ export default function CateringOrdersPage() {
       }
 
       setOrders((prev) => [data, ...prev]);
+      if (chosenMode === "add_to_customers") {
+        fetch("/api/customers", { cache: "no-store" })
+          .then((r) => r.json())
+          .then((list) => {
+            if (Array.isArray(list)) setCustomers(list);
+          })
+          .catch(() => {});
+      }
       setIsNewModalOpen(false);
       resetNewOrderForm();
       showToast("success", `Catering order ${data.invoiceNumber} saved!`);
@@ -407,6 +447,43 @@ export default function CateringOrdersPage() {
     } finally {
       setCreatingOrder(false);
     }
+  };
+
+  const handleCreateOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customerName.trim()) {
+      showToast("error", "Please enter the customer name.");
+      return;
+    }
+    if (!customerPhone.trim()) {
+      showToast("error", "Please enter the customer mobile number.");
+      return;
+    }
+    const validItems = items
+      .filter((it) => it.description.trim() && Number(it.quantity) > 0 && Number(it.unit_price) >= 0)
+      .map((it) => ({
+        description: it.description.trim(),
+        quantity: Number(it.quantity) || 1,
+        unit: it.unit.trim() || undefined,
+        unit_price: Number(it.unit_price) || 0,
+      }));
+
+    if (validItems.length === 0) {
+      showToast("error", "Please add at least one valid menu item with a name and rate.");
+      return;
+    }
+
+    if (linkedCustomer) {
+      await submitCateringOrder("existing", validItems);
+      return;
+    }
+
+    if (!customerChoiceMode) {
+      setConfirmChoiceOpen(true);
+      return;
+    }
+
+    await submitCateringOrder(customerChoiceMode, validItems);
   };
 
   const handleQuickStageChange = async (orderId: string, nextStage: CateringOrderStage) => {
@@ -1015,6 +1092,150 @@ export default function CateringOrdersPage() {
             </div>
 
             <form onSubmit={handleCreateOrder} className="overflow-y-auto p-5 space-y-5">
+              {/* Search Customer From List */}
+              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-stone-800">
+                    Search Customer from Customer List
+                  </label>
+                  {linkedCustomer && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                      Linked: {linkedCustomer.customer_number}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedExistingCustomerId("");
+                          setCustomerChoiceMode(null);
+                        }}
+                        className="ml-1 hover:text-rose-700"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder="Search existing customer by name, phone, or THU-ID..."
+                    className="w-full pl-8 pr-7 py-1.5 text-xs sm:text-sm rounded-lg border border-amber-200 bg-white focus:outline-none focus:border-amber-500"
+                  />
+                  {customerSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomerSearch("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {customerSearch.trim() && (
+                  <div className="bg-white rounded-lg border border-amber-200 divide-y divide-stone-100 text-xs overflow-hidden">
+                    {cateringSearchMatches.length > 0 ? (
+                      cateringSearchMatches.map((cust) => (
+                        <button
+                          key={cust.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedExistingCustomerId(cust.id);
+                            setCustomerName(cust.name);
+                            setCustomerPhone(cust.phone);
+                            setVenue(cust.address || "");
+                            setCustomerSearch("");
+                            setCustomerChoiceMode(null);
+                          }}
+                          className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-amber-50"
+                        >
+                          <span className="font-bold text-stone-900">
+                            {cust.name}{" "}
+                            <span className="font-mono text-[10px] text-stone-500">
+                              ({cust.customer_number})
+                            </span>
+                          </span>
+                          <span className="font-mono text-[11px] text-stone-600">{cust.phone}</span>
+                        </button>
+                      ))
+                    ) : (
+                      <div className="p-2.5 flex flex-wrap items-center justify-between gap-2 bg-amber-50/50">
+                        <span className="text-stone-700">
+                          &ldquo;{customerSearch.trim()}&rdquo; not in customer list.
+                        </span>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const q = customerSearch.trim();
+                              if (/^\d{6,}$/.test(q.replace(/\s+/g, ""))) setCustomerPhone(q);
+                              else setCustomerName(q);
+                              setSelectedExistingCustomerId("");
+                              setCustomerChoiceMode("add_to_customers");
+                              setCustomerSearch("");
+                            }}
+                            className="px-2 py-1 rounded bg-amber-600 text-white font-bold text-[11px]"
+                          >
+                            + Add to Customer List
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const q = customerSearch.trim();
+                              if (/^\d{6,}$/.test(q.replace(/\s+/g, ""))) setCustomerPhone(q);
+                              else setCustomerName(q);
+                              setSelectedExistingCustomerId("");
+                              setCustomerChoiceMode("bill_only");
+                              setCustomerSearch("");
+                            }}
+                            className="px-2 py-1 rounded border border-stone-300 bg-white text-stone-700 font-semibold text-[11px]"
+                          >
+                            Bill Only
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!linkedCustomer && (customerName.trim() || customerPhone.trim()) && (
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold text-stone-700">
+                      Not in Customer List:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCustomerChoiceMode("add_to_customers")}
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border",
+                        customerChoiceMode === "add_to_customers"
+                          ? "bg-amber-600 text-white border-amber-600"
+                          : "bg-white text-stone-700 border-stone-200"
+                      )}
+                    >
+                      <UserPlus className="w-3 h-3" />
+                      <span>Add to Customer List</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomerChoiceMode("bill_only")}
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border",
+                        customerChoiceMode === "bill_only"
+                          ? "bg-stone-900 text-amber-300 border-stone-900"
+                          : "bg-white text-stone-700 border-stone-200"
+                      )}
+                    >
+                      <Receipt className="w-3 h-3" />
+                      <span>Make Bill Only (Don&apos;t Add)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {/* Customer & Event Info */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
@@ -1025,7 +1246,10 @@ export default function CateringOrdersPage() {
                     type="text"
                     required
                     value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerName(e.target.value);
+                      setSelectedExistingCustomerId("");
+                    }}
                     placeholder="e.g., Kulkarni Family / ABC Tech"
                     className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
                   />
@@ -1039,7 +1263,10 @@ export default function CateringOrdersPage() {
                     type="tel"
                     required
                     value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerPhone(e.target.value);
+                      setSelectedExistingCustomerId("");
+                    }}
                     placeholder="e.g., 9876543210"
                     className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
                   />
@@ -1634,6 +1861,91 @@ export default function CateringOrdersPage() {
               >
                 {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Ask to Add New Catering Customer or Bill Only Modal */}
+      {confirmChoiceOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-stone-950/65 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+                <UserPlus className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-stone-900">
+                  Add Customer to Customer List?
+                </h3>
+                <p className="text-xs text-stone-600 mt-1 leading-relaxed">
+                  <strong>{customerName.trim()}</strong> ({customerPhone.trim()}) is not in your
+                  Customer Section. Do you want to add them to your Customer List, or make this
+                  bill without adding them?
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const validItems = items
+                    .filter(
+                      (it) =>
+                        it.description.trim() &&
+                        Number(it.quantity) > 0 &&
+                        Number(it.unit_price) >= 0
+                    )
+                    .map((it) => ({
+                      description: it.description.trim(),
+                      quantity: Number(it.quantity) || 1,
+                      unit: it.unit.trim() || undefined,
+                      unit_price: Number(it.unit_price) || 0,
+                    }));
+                  setCustomerChoiceMode("add_to_customers");
+                  setConfirmChoiceOpen(false);
+                  await submitCateringOrder("add_to_customers", validItems);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-bold"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Yes, Add to Customer Section &amp; Save Order</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const validItems = items
+                    .filter(
+                      (it) =>
+                        it.description.trim() &&
+                        Number(it.quantity) > 0 &&
+                        Number(it.unit_price) >= 0
+                    )
+                    .map((it) => ({
+                      description: it.description.trim(),
+                      quantity: Number(it.quantity) || 1,
+                      unit: it.unit.trim() || undefined,
+                      unit_price: Number(it.unit_price) || 0,
+                    }));
+                  setCustomerChoiceMode("bill_only");
+                  setConfirmChoiceOpen(false);
+                  await submitCateringOrder("bill_only", validItems);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-black text-amber-300 text-xs sm:text-sm font-bold"
+              >
+                <Receipt className="w-4 h-4" />
+                <span>No, Make Bill Without Adding to Customers</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setConfirmChoiceOpen(false)}
+                className="w-full px-4 py-2 rounded-xl border border-stone-200 text-stone-600 text-xs font-semibold"
+              >
+                Cancel
               </button>
             </div>
           </div>

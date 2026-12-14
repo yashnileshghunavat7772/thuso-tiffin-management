@@ -284,7 +284,12 @@ export async function getCustomers(filter?: {
       throw new Error(`Failed to fetch customers: ${error.message}`);
     }
 
-    let list = (data || []).map(formatCustomerRecord);
+    let list = (data || [])
+      .filter(
+        (c: any) =>
+          c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+      )
+      .map(formatCustomerRecord);
     if (filter?.query && filter.query.trim()) {
       const queryStr = filter.query.toLowerCase().trim();
       list = list.filter(
@@ -300,7 +305,9 @@ export async function getCustomers(filter?: {
   }
 
   const store = loadLocalStore();
-  let list = [...store.customers];
+  let list = store.customers.filter(
+    (c) => c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+  );
   if (filter?.status && filter.status !== "all") {
     list = list.filter((c) => c.status === filter.status);
   }
@@ -1911,6 +1918,9 @@ export interface CateringMeta {
   venue?: string;
   guestCount?: number;
   stage?: CateringOrderStage;
+  guestName?: string;
+  guestPhone?: string;
+  guestAddress?: string;
 }
 
 function parseCateringMetaFromNotes(rawNotes?: string | null): {
@@ -1940,11 +1950,24 @@ function buildNotesWithCateringMeta(cleanNotes: string, meta: CateringMeta): str
 function formatInvoiceRecord(inv: any): Invoice {
   if (!inv) return inv;
   const { cleanNotes, meta } = parseCateringMetaFromNotes(inv.notes);
+  const formattedCust = inv.customer ? formatCustomerRecord(inv.customer) : inv.customer;
+  const guestCustomer = meta.guestName
+    ? {
+        ...(formattedCust || {}),
+        id: formattedCust?.id || inv.customer_id,
+        customer_number: "GUEST",
+        name: meta.guestName,
+        phone: meta.guestPhone || formattedCust?.phone || "",
+        address: meta.guestAddress || "Catering / Event Order",
+        company: "One-Time Catering",
+      }
+    : formattedCust;
+
   return {
     ...inv,
     notes: cleanNotes,
     ...(meta.eventTime ? { event_time: meta.eventTime } : {}),
-    customer: inv.customer ? formatCustomerRecord(inv.customer) : inv.customer,
+    customer: guestCustomer,
   } as Invoice;
 }
 
@@ -2018,11 +2041,71 @@ function formatShortPeriodDate(isoDate: string): string {
   return `${parts[2]} ${months[mIdx] || parts[1]}`;
 }
 
+async function getOrCreateWalkinCateringAnchor(): Promise<Customer> {
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { data: existing } = await supabase
+      .from("customers")
+      .select("*")
+      .eq("customer_number", "WALKIN-CAT")
+      .maybeSingle();
+    if (existing) return formatCustomerRecord(existing);
+
+    const now = new Date().toISOString();
+    const todayStr = getTodayDateIST();
+    const row = {
+      id: crypto.randomUUID(),
+      customer_number: "WALKIN-CAT",
+      name: "Walk-in Catering Guest",
+      phone: "0000000000",
+      email: null,
+      address: "Walk-in / Event Order",
+      company: "__SYSTEM_WALKIN__",
+      delivery_notes: null,
+      status: "inactive" as const,
+      join_date: todayStr,
+      created_at: now,
+      updated_at: now,
+    };
+    const { data, error } = await supabase.from("customers").insert(row).select().single();
+    if (error) {
+      throw new Error(`Failed to initialize guest billing anchor: ${error.message}`);
+    }
+    return formatCustomerRecord(data);
+  }
+
+  const store = loadLocalStore();
+  const existingLocal = store.customers.find(
+    (c) => c.customer_number === "WALKIN-CAT" || c.company === "__SYSTEM_WALKIN__"
+  );
+  if (existingLocal) return existingLocal;
+
+  const now = new Date().toISOString();
+  const anchor: Customer = {
+    id: crypto.randomUUID(),
+    customer_number: "WALKIN-CAT",
+    name: "Walk-in Catering Guest",
+    phone: "0000000000",
+    email: "",
+    address: "Walk-in / Event Order",
+    company: "__SYSTEM_WALKIN__",
+    delivery_notes: "",
+    status: "inactive",
+    join_date: getTodayDateIST(),
+    created_at: now,
+    updated_at: now,
+  };
+  store.customers.push(anchor);
+  saveLocalStore(store);
+  return anchor;
+}
+
 async function resolveCateringCustomer(params: {
   name: string;
   phone: string;
   address?: string;
-}): Promise<Customer> {
+  mode?: "add_to_customers" | "bill_only";
+}): Promise<{ customer: Customer; isGuestOnly: boolean }> {
   const cleanName = params.name.trim();
   const cleanPhone = params.phone.trim();
   if (!cleanName) throw new Error("Customer name is required for Catering Bill.");
@@ -2039,59 +2122,22 @@ async function resolveCateringCustomer(params: {
       c.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
   });
-  if (matched) return matched;
+  if (matched) return { customer: matched, isGuestOnly: false };
 
-  const customerId = crypto.randomUUID();
-  const now = new Date().toISOString();
-  const todayStr = getTodayDateIST();
-  const catNumber = `CAT-${Math.floor(1000 + Math.random() * 9000)}`;
-
-  const supabase = getActiveSupabase();
-  if (supabase) {
-    const customerRow = {
-      id: customerId,
-      customer_number: catNumber,
+  if (params.mode === "add_to_customers") {
+    const created = await createCustomer({
       name: cleanName,
       phone: cleanPhone,
-      email: null,
-      address: params.address?.trim() || "Catering / Event Order",
+      address: params.address?.trim() || "Pune – Maharashtra",
       company: "Catering Client",
-      delivery_notes: null,
-      status: "inactive" as const,
-      join_date: todayStr,
-      created_at: now,
-      updated_at: now,
-    };
-    const { data, error } = await supabase
-      .from("customers")
-      .insert(customerRow)
-      .select()
-      .single();
-    if (error) {
-      console.error("Supabase error in resolveCateringCustomer:", error);
-      throw new Error(`Failed to save catering customer: ${error.message}`);
-    }
-    return formatCustomerRecord(data);
+      delivery_notes: "Added via Catering Billing",
+    });
+    return { customer: created.customer, isGuestOnly: false };
   }
 
-  const store = loadLocalStore();
-  const newCustomer: Customer = {
-    id: customerId,
-    customer_number: catNumber,
-    name: cleanName,
-    phone: cleanPhone,
-    email: "",
-    address: params.address?.trim() || "Catering / Event Order",
-    company: "Catering Client",
-    delivery_notes: "",
-    status: "inactive",
-    join_date: todayStr,
-    created_at: now,
-    updated_at: now,
-  };
-  store.customers.push(newCustomer);
-  saveLocalStore(store);
-  return newCustomer;
+  // Default / explicit "bill_only": do NOT add to Customer Section
+  const anchor = await getOrCreateWalkinCateringAnchor();
+  return { customer: anchor, isGuestOnly: true };
 }
 
 export async function generateInvoice(params: {
@@ -2099,6 +2145,7 @@ export async function generateInvoice(params: {
   cateringCustomerName?: string;
   cateringCustomerPhone?: string;
   cateringAddress?: string;
+  cateringCustomerMode?: "existing" | "add_to_customers" | "bill_only";
   billingMonth: string; // "YYYY-MM"
   invoiceDate?: string; // Optional custom bill generation date "YYYY-MM-DD" (defaults to today IST)
   mode?: "auto" | "quick" | "catering";
@@ -2119,19 +2166,30 @@ export async function generateInvoice(params: {
   customItems?: Array<{ description: string; quantity: number; unit?: string; unit_price: number }>;
   notes?: string;
 }): Promise<Invoice> {
-  const customer =
-    params.mode === "catering" && !params.customerId
-      ? await resolveCateringCustomer({
-          name: params.cateringCustomerName || "",
-          phone: params.cateringCustomerPhone || "",
-          address: params.cateringAddress,
-        })
-      : params.customerId
-        ? await getCustomerById(params.customerId)
-        : null;
+  let customer: Customer | null = null;
+  let isGuestOnly = false;
+
+  if (params.customerId) {
+    customer = await getCustomerById(params.customerId);
+  } else if (params.mode === "catering") {
+    const resolved = await resolveCateringCustomer({
+      name: params.cateringCustomerName || "",
+      phone: params.cateringCustomerPhone || "",
+      address: params.cateringAddress,
+      mode: params.cateringCustomerMode === "add_to_customers" ? "add_to_customers" : "bill_only",
+    });
+    customer = resolved.customer;
+    isGuestOnly = resolved.isGuestOnly;
+  }
 
   if (!customer) throw new Error("Customer not found");
   const resolvedCustomerId = customer.id;
+  const displayCustomerName = isGuestOnly
+    ? (params.cateringCustomerName || "Guest Customer").trim()
+    : customer.name;
+  const displayCustomerPhone = isGuestOnly
+    ? (params.cateringCustomerPhone || "").trim()
+    : customer.phone;
 
   const sub =
     params.mode === "catering" ? null : await getSubscriptionByCustomerId(resolvedCustomerId);
@@ -2446,10 +2504,21 @@ export async function generateInvoice(params: {
 
   const defaultNotes =
     params.mode === "catering"
-      ? `Catering Bill for ${customer.name} (${customer.phone}) — Event Date: ${periodStart}`
+      ? `Catering Bill for ${displayCustomerName} (${displayCustomerPhone}) — Event Date: ${periodStart}`
       : params.mode === "quick" && params.periodStart && params.periodEnd
-        ? `Quick Bill for ${customer.name} (${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)})`
-        : `Invoice for ${customer.name} - ${billingMonth}`;
+        ? `Quick Bill for ${displayCustomerName} (${formatShortPeriodDate(periodStart)} - ${formatShortPeriodDate(periodEnd)})`
+        : `Invoice for ${displayCustomerName} - ${billingMonth}`;
+
+  let finalRawNotes = params.notes || defaultNotes;
+  if (isGuestOnly) {
+    const { cleanNotes, meta } = parseCateringMetaFromNotes(finalRawNotes);
+    finalRawNotes = buildNotesWithCateringMeta(cleanNotes, {
+      ...meta,
+      guestName: displayCustomerName,
+      guestPhone: displayCustomerPhone,
+      guestAddress: params.cateringAddress?.trim() || "Catering / Event Order",
+    });
+  }
 
   const invoiceRow = {
     id: invoiceId,
@@ -2463,7 +2532,7 @@ export async function generateInvoice(params: {
     balance_due: balanceDue,
     status: (balanceDue === 0 ? "paid" : advancePaidAmount > 0 ? "partially_paid" : "issued") as any,
     due_date: dueDateStr,
-    notes: params.notes || defaultNotes,
+    notes: finalRawNotes,
     created_at: invoiceCreatedAt,
     updated_at: new Date().toISOString(),
   };
@@ -3278,7 +3347,7 @@ export async function getAdminDashboardStats() {
       { data: rawPendingInvoices },
       { data: recentPayments },
     ] = await Promise.all([
-      supabase.from("customers").select("id, status, join_date"),
+      supabase.from("customers").select("id, status, join_date, company, customer_number"),
       supabase.from("delivery_records").select("*").eq("delivery_date", todayStr),
       supabase
         .from("invoices")
@@ -3302,7 +3371,9 @@ export async function getAdminDashboardStats() {
       throw new Error(`Failed to load customer statistics: ${cErr.message}`);
     }
 
-    const customers = allCusts || [];
+    const customers = (allCusts || []).filter(
+      (c: any) => c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+    );
     const totalCustomers = customers.length;
     const activeCustomers = customers.filter((c: any) => c.status === "active").length;
     const newCustomersThisMonth = customers.filter(
@@ -3372,9 +3443,12 @@ export async function getAdminDashboardStats() {
 
   // Local fallback
   const store = loadLocalStore();
-  const totalCustomers = store.customers.length;
-  const activeCustomers = store.customers.filter((c) => c.status === "active").length;
-  const newCustomersThisMonth = store.customers.filter(
+  const visibleLocalCustomers = store.customers.filter(
+    (c) => c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+  );
+  const totalCustomers = visibleLocalCustomers.length;
+  const activeCustomers = visibleLocalCustomers.filter((c) => c.status === "active").length;
+  const newCustomersThisMonth = visibleLocalCustomers.filter(
     (c) => c.join_date && c.join_date.startsWith(currentMonth)
   ).length;
 
@@ -4024,6 +4098,8 @@ export async function getCateringOrders(): Promise<CateringOrderRecord[]> {
 }
 
 export async function createCateringOrder(params: {
+  customerId?: string;
+  cateringCustomerMode?: "existing" | "add_to_customers" | "bill_only";
   customerName: string;
   customerPhone: string;
   venue?: string;
@@ -4057,6 +4133,8 @@ export async function createCateringOrder(params: {
   const encodedNotes = buildNotesWithCateringMeta(humanNote, meta);
 
   const inv = await generateInvoice({
+    customerId: params.customerId,
+    cateringCustomerMode: params.cateringCustomerMode,
     mode: "catering",
     cateringCustomerName: params.customerName,
     cateringCustomerPhone: params.customerPhone,
