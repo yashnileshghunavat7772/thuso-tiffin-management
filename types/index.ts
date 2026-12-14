@@ -131,6 +131,8 @@ export interface Invoice {
   balance_due: number;
   status: InvoiceStatus;
   due_date: string;
+  invoice_date?: string;
+  event_time?: string;
   order_type?: string;
   subtotal?: number;
   discount_amount?: number;

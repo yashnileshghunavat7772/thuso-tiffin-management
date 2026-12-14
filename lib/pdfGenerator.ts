@@ -140,7 +140,7 @@ function drawPageFooter(doc: jsPDF, pageWidth: number, pageHeight: number, gold:
 }
 
 /**
- * Builds a professional jsPDF document matching the official Thuso Rakhi's Kitchen cream & black-gold wave invoice.
+ * Builds a professional jsPDF document matching the official Thuso Rakhi's Kitchen editorial cream & black-gold wave invoice.
  */
 export function generateInvoicePdfDoc(
   invoice: Invoice,
@@ -154,22 +154,21 @@ export function generateInvoicePdfDoc(
 
   const pageWidth = 210;
   const pageHeight = 297;
-  const margin = 12;
-  const contentWidth = pageWidth - margin * 2; // 186mm
+  const margin = 15;
+  const contentWidth = pageWidth - margin * 2; // 180mm
 
   // Brand Palette matching official invoice
   const creamBg: RGB = { r: 251, g: 248, b: 241 }; // #FBF8F1
-  const cardBg: RGB = { r: 255, g: 255, b: 255 };
-  const softCreamCard: RGB = { r: 245, g: 239, b: 227 }; // #F5EFE3
+  const noteCardBg: RGB = { r: 243, g: 236, b: 224 }; // #F3ECE0
   const deepBlack: RGB = { r: 11, g: 10, b: 8 }; // #0B0A08
-  const darkCharcoal: RGB = { r: 20, g: 18, b: 15 };
   const gold: RGB = { r: 229, g: 169, b: 60 }; // #E5A93C
+  const labelGoldBrown: RGB = { r: 154, g: 129, b: 85 }; // #9A8155
   const stone900: RGB = { r: 28, g: 25, b: 23 };
-  const stone600: RGB = { r: 87, g: 83, b: 78 };
-  const stone500: RGB = { r: 120, g: 113, b: 108 };
+  const stone600: RGB = { r: 110, g: 104, b: 95 };
+  const stone500: RGB = { r: 140, g: 131, b: 119 };
   const stoneBorder: RGB = { r: 229, g: 223, b: 210 };
   const mutedCream: RGB = { r: 214, g: 207, b: 194 };
-  const badgeRed: RGB = { r: 185, g: 28, b: 28 };
+  const badgeCoralRed: RGB = { r: 209, g: 72, b: 72 }; // #D14848
   const badgeGreen: RGB = { r: 4, g: 120, b: 87 };
   const badgeAmber: RGB = { r: 217, g: 119, b: 6 };
 
@@ -196,7 +195,7 @@ export function generateInvoicePdfDoc(
 
   // Official Thuso Logo on top-left dark wave
   try {
-    doc.addImage(THUSO_LOGO_DATA_URL, "PNG", margin - 2, -4, 54, 54);
+    doc.addImage(THUSO_LOGO_DATA_URL, "PNG", margin - 3, -3, 54, 54);
   } catch {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(26);
@@ -207,14 +206,14 @@ export function generateInvoicePdfDoc(
   // Right Header: INVOICE + Invoice # + Month + Tagline + Mob
   const rightX = pageWidth - margin;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(23);
+  doc.setFontSize(22);
   doc.setTextColor(gold.r, gold.g, gold.b);
-  doc.text("INVOICE", rightX, 15.5, { align: "right" });
+  doc.text("INVOICE", rightX, 15, { align: "right" });
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
   doc.setTextColor(255, 255, 255);
-  doc.text(invoice.invoice_number, rightX, 21.5, { align: "right" });
+  doc.text(invoice.invoice_number, rightX, 21, { align: "right" });
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
@@ -222,107 +221,26 @@ export function generateInvoicePdfDoc(
   doc.text(
     `Billing Month: ${formatBillingMonthLabel(invoice.billing_month)}`,
     rightX,
-    26.2,
+    25.8,
     { align: "right" }
   );
 
-  doc.setFontSize(7.8);
+  doc.setFontSize(7.6);
   doc.setTextColor(gold.r, gold.g, gold.b);
   doc.text(
-    settings?.tagline || "Tiffin Service • Catering • Party Orders",
+    settings?.tagline || "Fresh, Pure & Nutritious Homemade Meals Daily",
     rightX,
-    31.5,
+    31,
     { align: "right" }
   );
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(255, 255, 255);
-  doc.text("Mob: 7875732006  |  7385843281", rightX, 36.2, { align: "right" });
+  doc.text("Mob: 7875732006  |  7385843281", rightX, 35.8, { align: "right" });
 
-  // 2. TWO ROUNDED ADDRESS CARDS (FROM & BILL TO)
-  let y = 55;
-  const addrGap = 5;
-  const addrWidth = (contentWidth - addrGap) / 2; // 90.5mm
-  const addrHeight = 33;
-
-  // FROM card
-  doc.setFillColor(cardBg.r, cardBg.g, cardBg.b);
-  doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(margin, y, addrWidth, addrHeight, 3.5, 3.5, "FD");
-
-  // Gold dot + FROM
-  doc.setFillColor(gold.r, gold.g, gold.b);
-  doc.circle(margin + 6.5, y + 6.2, 1.15, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.2);
-  doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("FROM", margin + 9.5, y + 7.1);
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  doc.text(settings?.business_name || "Thuso – Rakhi's Kitchen", margin + 5.5, y + 13.5);
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.2);
-  doc.setTextColor(stone600.r, stone600.g, stone600.b);
-  doc.text("Green Park, Lohegaon Wagholi Rd,", margin + 5.5, y + 19);
-  doc.text("Opp. Yojna Poultry Farm, Lohegaon,", margin + 5.5, y + 23.5);
-  doc.text(`Pune – Maharashtra  |  Ph: ${settings?.phone || "7875732006"}`, margin + 5.5, y + 28);
-
-  // BILL TO card
-  const billX = margin + addrWidth + addrGap;
-  doc.setFillColor(cardBg.r, cardBg.g, cardBg.b);
-  doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-  doc.roundedRect(billX, y, addrWidth, addrHeight, 3.5, 3.5, "FD");
-
-  doc.setFillColor(gold.r, gold.g, gold.b);
-  doc.circle(billX + 6.5, y + 6.2, 1.15, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.2);
-  doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("BILL TO (CUSTOMER)", billX + 9.5, y + 7.1);
-
-  const custName = invoice.customer?.name || "Customer";
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  doc.text(custName.length > 28 ? custName.slice(0, 26) + "..." : custName, billX + 5.5, y + 13.8);
-
-  doc.setFontSize(8.2);
-  const labelColX = billX + 5.5;
-  const valColX = billX + 27;
-
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("Customer ID:", labelColX, y + 19.5);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  doc.text(invoice.customer?.customer_number || "CUST", valColX, y + 19.5);
-
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("Phone:", labelColX, y + 24);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  doc.text(formatPhoneDisplay(invoice.customer?.phone), valColX, y + 24);
-
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("Address:", labelColX, y + 28.5);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(stone600.r, stone600.g, stone600.b);
-  const addrRaw = invoice.customer?.address || "Pune – Maharashtra";
-  const addrLines = doc.splitTextToSize(addrRaw, addrWidth - 31).slice(0, 2);
-  doc.text(addrLines[0] || "", valColX, y + 28.5);
-
-  // 3. FOUR KPI CARDS ROW (INVOICE DATE | DUE DATE | ORDER TYPE | STATUS)
-  y += addrHeight + 5; // y = 93
-  const kpiGap = 4;
-  const kpiWidth = (contentWidth - kpiGap * 3) / 4; // 43.5mm
-  const kpiHeight = 19;
+  // 2. CLEAN 5-COLUMN METADATA STRIP (Order Date | Invoice Date | Due Date | Order Type | Status Pill)
+  let y = 61;
 
   const isCatering =
     invoice.invoice_number?.startsWith("CAT-") ||
@@ -330,83 +248,142 @@ export function generateInvoicePdfDoc(
     invoice.notes?.toLowerCase().includes("catering");
   const resolvedOrderType = invoice.order_type || (isCatering ? "Catering Order" : "Daily Tiffin");
 
-  const kpiCards = [
-    { label: "INVOICE DATE", value: formatDate(invoice.created_at) },
-    { label: "DUE DATE", value: formatDate(invoice.due_date) },
-    { label: "ORDER TYPE", value: resolvedOrderType },
+  const orderDateText =
+    invoice.period_start && invoice.period_end && invoice.period_start !== invoice.period_end
+      ? `${formatDate(invoice.period_start)} – ${formatDate(invoice.period_end)}`
+      : formatDate(invoice.period_start || invoice.created_at);
+  const invoiceDateText = formatDate(invoice.invoice_date || invoice.created_at);
+  const dueDateText = formatDate(invoice.due_date);
+
+  const metaCols = [
+    { x: margin, label: "Order Date", value: orderDateText, sub: invoice.event_time || "" },
+    { x: margin + 36, label: "Invoice Date", value: invoiceDateText, sub: "" },
+    { x: margin + 72, label: "Due Date", value: dueDateText, sub: "" },
+    { x: margin + 108, label: "Order Type", value: resolvedOrderType, sub: "" },
   ];
 
-  kpiCards.forEach((card, i) => {
-    const cx = margin + i * (kpiWidth + kpiGap);
-    doc.setFillColor(cardBg.r, cardBg.g, cardBg.b);
-    doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(cx, y, kpiWidth, kpiHeight, 3, 3, "FD");
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(6.8);
+  metaCols.forEach((col) => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.6);
     doc.setTextColor(stone500.r, stone500.g, stone500.b);
-    doc.text(card.label, cx + 4.5, y + 6.5);
+    doc.text(col.label, col.x, y);
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.8);
+    doc.setFontSize(9.5);
     doc.setTextColor(stone900.r, stone900.g, stone900.b);
-    const valStr = card.value.length > 18 ? card.value.slice(0, 17) + "..." : card.value;
-    doc.text(valStr, cx + 4.5, y + 13.8);
+    const valStr = col.value.length > 21 ? col.value.slice(0, 19) + ".." : col.value;
+    doc.text(valStr, col.x, y + 5.2);
+
+    if (col.sub) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.4);
+      doc.setTextColor(stone500.r, stone500.g, stone500.b);
+      doc.text(col.sub, col.x, y + 9.5);
+    }
   });
 
-  // 4th KPI Card: Dark STATUS Card
-  const statusX = margin + 3 * (kpiWidth + kpiGap);
-  doc.setFillColor(darkCharcoal.r, darkCharcoal.g, darkCharcoal.b);
-  doc.roundedRect(statusX, y, kpiWidth, kpiHeight, 3, 3, "F");
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.8);
-  doc.setTextColor(gold.r, gold.g, gold.b);
-  doc.text("STATUS", statusX + 4.5, y + 6.2);
-
+  // Status Pill on far right
   let statusLabel = "PAYMENT DUE";
-  let pillColor = badgeRed;
-  if (invoice.status === "paid" || invoice.balance_due === 0) {
+  let pillColor = badgeCoralRed;
+  if (invoice.status === "paid" || invoice.balance_due <= 0) {
     statusLabel = "PAID";
     pillColor = badgeGreen;
   } else if (invoice.status === "partially_paid") {
     statusLabel = "PARTIALLY PAID";
     pillColor = badgeAmber;
   }
+  const pillW = 34;
+  const pillH = 7.4;
+  const pillX = rightX - pillW;
+  const pillY = y - 1.2;
   doc.setFillColor(pillColor.r, pillColor.g, pillColor.b);
-  doc.roundedRect(statusX + 4.2, y + 9, kpiWidth - 8.4, 6.8, 3.2, 3.2, "F");
+  doc.roundedRect(pillX, pillY, pillW, pillH, 3.7, 3.7, "F");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.2);
+  doc.setFontSize(7.4);
   doc.setTextColor(255, 255, 255);
-  doc.text(statusLabel, statusX + kpiWidth / 2, y + 13.5, { align: "center" });
+  doc.text(statusLabel, pillX + pillW / 2, pillY + 4.9, { align: "center" });
 
-  // 4. LINE ITEMS TABLE
-  y += kpiHeight + 6; // y = 118
+  // Horizontal divider after metadata
+  y += 15;
+  doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
+  doc.setLineWidth(0.3);
+  doc.line(margin, y, rightX, y);
+
+  // 3. OPEN TWO-COLUMN BILL TO (LEFT) & FROM (RIGHT)
+  y += 8.5;
+  const custName = invoice.customer?.name || "Customer";
+  const rightColX = margin + contentWidth * 0.52;
+
+  // BILL TO
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.4);
+  doc.setTextColor(labelGoldBrown.r, labelGoldBrown.g, labelGoldBrown.b);
+  doc.text("BILL TO", margin, y);
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(stone900.r, stone900.g, stone900.b);
+  doc.text(custName.length > 34 ? custName.slice(0, 32) + "..." : custName, margin, y + 6);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.2);
+  doc.setTextColor(stone600.r, stone600.g, stone600.b);
+  doc.text(`ID: ${invoice.customer?.customer_number || "CUST"}`, margin, y + 11.2);
+  doc.text(`Phone: ${formatPhoneDisplay(invoice.customer?.phone)}`, margin, y + 15.8);
+  const addrRaw = invoice.customer?.address || "Pune – Maharashtra";
+  const addrLines = doc.splitTextToSize(`Address: ${addrRaw}`, contentWidth * 0.48).slice(0, 2);
+  doc.text(addrLines, margin, y + 20.4);
+
+  // FROM
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.4);
+  doc.setTextColor(labelGoldBrown.r, labelGoldBrown.g, labelGoldBrown.b);
+  doc.text("FROM", rightColX, y);
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(stone900.r, stone900.g, stone900.b);
+  doc.text(settings?.business_name || "Thuso – Rakhi's Kitchen", rightColX, y + 6);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.2);
+  doc.setTextColor(stone600.r, stone600.g, stone600.b);
+  doc.text("Green Park, Lohegaon Wagholi Rd,", rightColX, y + 11.2);
+  doc.text("Opp. Yojna Poultry Farm, Lohegaon,", rightColX, y + 15.8);
+  doc.text(`Pune – Maharashtra  |  ${settings?.phone || "7875732006"}`, rightColX, y + 20.4);
+
+  // Horizontal divider after addresses
+  y += 29;
+  doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
+  doc.setLineWidth(0.3);
+  doc.line(margin, y, rightX, y);
+
+  // 4. MINIMAL EDITORIAL LINE ITEMS TABLE
+  y += 9;
 
   const drawItemsHeader = (topY: number) => {
-    doc.setFillColor(darkCharcoal.r, darkCharcoal.g, darkCharcoal.b);
-    doc.roundedRect(margin, topY, contentWidth, 10, 2.5, 2.5, "F");
-
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.6);
-    doc.setTextColor(gold.r, gold.g, gold.b);
-    doc.text("#", margin + 6.5, topY + 6.3, { align: "center" });
-    doc.text("ITEM / MEAL DESCRIPTION", margin + 15, topY + 6.3);
-    doc.text("QTY", margin + 108, topY + 6.3, { align: "center" });
+    doc.setFontSize(7.4);
+    doc.setTextColor(stone600.r, stone600.g, stone600.b);
+    doc.text("ITEM / MEAL DESCRIPTION", margin, topY);
+    doc.text("QTY", margin + 106, topY, { align: "center" });
 
-    // "RATE (₹)" and "AMOUNT (₹)" using crisp vector Rupee symbol
-    doc.text("RATE (", margin + 136, topY + 6.3, { align: "right" });
-    drawRupeeGlyph(doc, margin + 136.5, topY + 6.3, 7.6, gold, true);
-    doc.text(")", margin + 138.9, topY + 6.3);
+    doc.text("RATE (", margin + 137.5, topY, { align: "right" });
+    drawRupeeGlyph(doc, margin + 138, topY, 7.4, stone600, true);
+    doc.text(")", margin + 140.4, topY);
 
-    doc.text("AMOUNT (", margin + contentWidth - 8.5, topY + 6.3, { align: "right" });
-    drawRupeeGlyph(doc, margin + contentWidth - 8.0, topY + 6.3, 7.6, gold, true);
-    doc.text(")", margin + contentWidth - 5.6, topY + 6.3);
+    doc.text("AMOUNT (", rightX - 4.2, topY, { align: "right" });
+    drawRupeeGlyph(doc, rightX - 3.7, topY, 7.4, stone600, true);
+    doc.text(")", rightX - 1.3, topY);
+
+    // Thick black underline
+    doc.setDrawColor(stone900.r, stone900.g, stone900.b);
+    doc.setLineWidth(0.65);
+    doc.line(margin, topY + 3, rightX, topY + 3);
   };
 
   drawItemsHeader(y);
-  y += 11.5;
+  y += 10.5;
 
   const displayItems =
     invoice.items && invoice.items.length > 0
@@ -435,20 +412,8 @@ export function generateInvoicePdfDoc(
           },
         ];
 
-  const rowHeight = 14;
-  const maxContentY = pageHeight - 102; // Leave comfortable room for payment/summary/footer
-
-  // Draw rounded white container behind contiguous rows
-  const itemsStartY = y;
-  const maxRowsFirstChunk = Math.max(1, Math.floor((maxContentY - itemsStartY) / rowHeight));
-  const firstChunk = finalItems.slice(0, maxRowsFirstChunk);
-
-  if (firstChunk.length > 0) {
-    doc.setFillColor(cardBg.r, cardBg.g, cardBg.b);
-    doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(margin, itemsStartY, contentWidth, firstChunk.length * rowHeight, 3, 3, "FD");
-  }
+  const rowHeight = 14.5;
+  const maxContentY = pageHeight - 98;
 
   finalItems.forEach((item, idx) => {
     if (y + rowHeight > maxContentY && idx > 0) {
@@ -456,39 +421,18 @@ export function generateInvoicePdfDoc(
       doc.addPage();
       doc.setFillColor(creamBg.r, creamBg.g, creamBg.b);
       doc.rect(0, 0, pageWidth, pageHeight, "F");
-      y = 18;
+      y = 20;
       drawItemsHeader(y);
-      y += 11.5;
-      const remaining = finalItems.length - idx;
-      const chunkRows = Math.min(remaining, Math.floor((pageHeight - 40 - y) / rowHeight));
-      doc.setFillColor(cardBg.r, cardBg.g, cardBg.b);
-      doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-      doc.roundedRect(margin, y, contentWidth, chunkRows * rowHeight, 3, 3, "FD");
+      y += 10.5;
     }
-
-    if (idx > 0 && y > itemsStartY) {
-      doc.setDrawColor(240, 236, 228);
-      doc.setLineWidth(0.25);
-      doc.line(margin + 3, y, margin + contentWidth - 3, y);
-    }
-
-    // Gold circular badge around #
-    const circleX = margin + 6.5;
-    const circleY = y + rowHeight / 2;
-    doc.setFillColor(gold.r, gold.g, gold.b);
-    doc.circle(circleX, circleY, 2.9, "F");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    doc.setTextColor(stone900.r, stone900.g, stone900.b);
-    doc.text(String(idx + 1), circleX, circleY + 1, { align: "center" });
 
     // Item Title + Subtitle
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
+    doc.setFontSize(9.8);
     doc.setTextColor(stone900.r, stone900.g, stone900.b);
     const desc =
-      item.description.length > 48 ? item.description.slice(0, 46) + "..." : item.description;
-    doc.text(desc, margin + 15, y + 6.2);
+      item.description.length > 52 ? item.description.slice(0, 50) + "..." : item.description;
+    doc.text(desc, margin, y);
 
     const subtitle =
       (item as any).unit
@@ -501,126 +445,83 @@ export function generateInvoicePdfDoc(
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.4);
     doc.setTextColor(stone500.r, stone500.g, stone500.b);
-    doc.text(subtitle, margin + 15, y + 10.6);
+    doc.text(subtitle, margin, y + 4.4);
 
     // Qty
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.5);
     doc.setTextColor(stone900.r, stone900.g, stone900.b);
-    doc.text(String(item.quantity), margin + 108, y + 8.1, { align: "center" });
+    doc.text(String(item.quantity), margin + 106, y + 1.5, { align: "center" });
 
     // Rate
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9.5);
     doc.setTextColor(stone900.r, stone900.g, stone900.b);
-    doc.text(formatAmountFixed(item.unit_price), margin + 140.5, y + 8.1, { align: "right" });
+    doc.text(formatAmountFixed(item.unit_price), margin + 141.5, y + 1.5, { align: "right" });
 
     // Amount
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.5);
     doc.setTextColor(stone900.r, stone900.g, stone900.b);
-    doc.text(formatAmountFixed(item.amount), margin + contentWidth - 4.5, y + 8.1, {
-      align: "right",
-    });
+    doc.text(formatAmountFixed(item.amount), rightX, y + 1.5, { align: "right" });
+
+    // Bottom hairline after row
+    doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
+    doc.setLineWidth(0.25);
+    doc.line(margin, y + 8.5, rightX, y + 8.5);
 
     y += rowHeight;
   });
 
-  // Ensure bottom summary sits cleanly above the footer even with few items
-  y += 8;
-  if (y + 84 > pageHeight - 24) {
+  // Ensure split summary & notes fit cleanly above footer
+  y += 6;
+  if (y + 72 > pageHeight - 24) {
     drawPageFooter(doc, pageWidth, pageHeight, gold, deepBlack);
     doc.addPage();
     doc.setFillColor(creamBg.r, creamBg.g, creamBg.b);
     doc.rect(0, 0, pageWidth, pageHeight, "F");
-    y = 20;
+    y = 22;
   }
 
-  // 5. PAYMENT INFORMATION CARD (LEFT) + FINANCIAL SUMMARY & BALANCE DUE (RIGHT)
-  const midGap = 6;
-  const leftW = 95;
-  const rightW = contentWidth - leftW - midGap; // 85mm
-  const rightCardX = margin + leftW + midGap;
-  const midCardH = 54;
-
-  // Left Payment Information White Card
-  doc.setFillColor(cardBg.r, cardBg.g, cardBg.b);
-  doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(margin, y, leftW, midCardH, 3.5, 3.5, "FD");
-
-  doc.setFillColor(gold.r, gold.g, gold.b);
-  doc.circle(margin + 6.5, y + 6.5, 1.15, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.2);
-  doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("PAYMENT INFORMATION (UPI / BANK)", margin + 9.5, y + 7.4);
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.8);
-  doc.setTextColor(stone600.r, stone600.g, stone600.b);
-  doc.text("Pay via UPI to the official number", margin + 5.5, y + 13);
-
-  // Dark UPI Pill Box
+  // 5. OPEN SPLIT SECTION: PAY VIA UPI (LEFT) + FINANCIAL SUMMARY & BALANCE DUE (RIGHT)
   const upiPhone = settings?.upi_id || "7875732006";
-  doc.setFillColor(deepBlack.r, deepBlack.g, deepBlack.b);
-  doc.roundedRect(margin + 5.5, y + 15.2, leftW - 11, 10.5, 2.5, 2.5, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.4);
+  doc.setTextColor(labelGoldBrown.r, labelGoldBrown.g, labelGoldBrown.b);
+  doc.text("PAY VIA UPI", margin, y);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(13.5);
-  doc.setTextColor(gold.r, gold.g, gold.b);
-  doc.text(upiPhone, margin + 9.5, y + 22.1);
+  doc.setFontSize(17);
+  doc.setTextColor(stone900.r, stone900.g, stone900.b);
+  doc.text(upiPhone, margin, y + 8);
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.8);
-  doc.setTextColor(235, 232, 226);
-  doc.text("UPI ID / PHONE", margin + leftW - 9.5, y + 21.5, { align: "right" });
-
-  // Account Name
   doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(stone600.r, stone600.g, stone600.b);
+  doc.text(settings?.account_name || "Rakhi (Thuso Kitchen)", margin, y + 13.5);
+
   doc.setFontSize(7.4);
   doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("Account Name", margin + 5.5, y + 30.5);
+  doc.text("Google Pay • PhonePe • Paytm • BHIM UPI", margin, y + 18.2);
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.8);
-  doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  doc.text(settings?.account_name || "Rakhi (Thuso Kitchen)", margin + 5.5, y + 35.5);
-
-  // 4 Payment App Chips
-  const apps = ["Google Pay", "PhonePe", "Paytm", "BHIM UPI"];
-  let chipX = margin + 5.5;
-  const chipY = y + 38.5;
-  apps.forEach((app) => {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(6.6);
-    const chipW = doc.getTextWidth(app) + 5.2;
-    doc.setFillColor(softCreamCard.r, softCreamCard.g, softCreamCard.b);
-    doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-    doc.setLineWidth(0.25);
-    doc.roundedRect(chipX, chipY, chipW, 5.5, 1.5, 1.5, "FD");
-    doc.setTextColor(stone900.r, stone900.g, stone900.b);
-    doc.text(app, chipX + chipW / 2, chipY + 3.8, { align: "center" });
-    chipX += chipW + 2.2;
-  });
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.2);
+  doc.setFontSize(7.6);
   doc.setTextColor(stone600.r, stone600.g, stone600.b);
-  const waShareLabel = "After payment, share the screenshot on WhatsApp:";
-  doc.text(waShareLabel, margin + 5.5, y + 49.5);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  doc.text(` +91 ${upiPhone}`, margin + 5.5 + doc.getTextWidth(waShareLabel), y + 49.5);
+  doc.text("Share the payment screenshot on WhatsApp:", margin, y + 26);
 
-  // Right Side Financial Summary Rows + Dark Gold-Bordered Balance Due Card
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.2);
+  doc.setTextColor(stone900.r, stone900.g, stone900.b);
+  doc.text(`+91 ${upiPhone}`, margin, y + 30.8);
+
+  // Right Side Summary Rows + Divider + Balance Due
+  const sumLeftX = margin + 96;
   const subtotal =
     invoice.subtotal !== undefined
       ? invoice.subtotal
       : finalItems.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
 
   const summaryRows: Array<{ label: string; amount: number; prefix?: string; bold?: boolean }> = [
-    { label: "Subtotal", amount: subtotal },
+    { label: "Subtotal", amount: subtotal, bold: false },
   ];
   if (invoice.discount_amount && invoice.discount_amount > 0) {
     summaryRows.push({ label: "Discount", amount: invoice.discount_amount, prefix: "-" });
@@ -632,107 +533,72 @@ export function generateInvoicePdfDoc(
     summaryRows.push({ label: "GST", amount: invoice.gst_amount, prefix: "+" });
   }
   summaryRows.push({ label: "Total Amount", amount: invoice.total_amount, bold: true });
-  summaryRows.push({ label: "Paid / Advance", amount: invoice.paid_amount });
+  summaryRows.push({ label: "Paid / Advance", amount: invoice.paid_amount, bold: false });
 
-  const sumBoxH = Math.max(25, summaryRows.length * 7.2 + 4);
-  doc.setFillColor(cardBg.r, cardBg.g, cardBg.b);
-  doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(rightCardX, y, rightW, sumBoxH, 3.5, 3.5, "FD");
-
-  let sY = y + 6.8;
-  summaryRows.forEach((row, rIdx) => {
-    if (rIdx > 0) {
-      doc.setDrawColor(242, 238, 230);
-      doc.setLineWidth(0.2);
-      doc.line(rightCardX + 4, sY - 4.7, rightCardX + rightW - 4, sY - 4.7);
-    }
+  let sY = y + 1;
+  summaryRows.forEach((row) => {
     doc.setFont("helvetica", row.bold ? "bold" : "normal");
-    doc.setFontSize(8.4);
-    doc.setTextColor(
-      row.bold ? stone900.r : stone600.r,
-      row.bold ? stone900.g : stone600.g,
-      row.bold ? stone900.b : stone600.b
-    );
-    doc.text(row.label, rightCardX + 5, sY);
-    drawRupeeText(doc, row.amount, rightCardX + rightW - 5, sY, 8.6, stone900, {
+    doc.setFontSize(8.8);
+    doc.setTextColor(stone600.r, stone600.g, stone600.b);
+    doc.text(row.label, sumLeftX, sY);
+    drawRupeeText(doc, row.amount, rightX, sY, 9, stone900, {
       align: "right",
-      bold: Boolean(row.bold),
+      bold: true,
       prefix: row.prefix,
     });
-    sY += 7.2;
+    sY += 6.6;
   });
 
-  // Dark Gold-Bordered BALANCE DUE Card
-  const balY = y + sumBoxH + 3.5;
-  const balH = Math.max(23, midCardH - sumBoxH - 3.5);
-  doc.setFillColor(deepBlack.r, deepBlack.g, deepBlack.b);
-  doc.setDrawColor(gold.r, gold.g, gold.b);
-  doc.setLineWidth(0.85);
-  doc.roundedRect(rightCardX, balY, rightW, balH, 3.5, 3.5, "FD");
+  // Crisp dark divider before Balance Due
+  doc.setDrawColor(stone900.r, stone900.g, stone900.b);
+  doc.setLineWidth(0.35);
+  doc.line(sumLeftX, sY - 1.5, rightX, sY - 1.5);
 
+  const balRowY = sY + 4.8;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.2);
-  doc.setTextColor(gold.r, gold.g, gold.b);
-  doc.text("BALANCE DUE", rightCardX + 5.5, balY + 6.2);
+  doc.setFontSize(10.2);
+  doc.setTextColor(stone900.r, stone900.g, stone900.b);
+  doc.text("Balance Due", sumLeftX, balRowY);
 
-  drawRupeeText(
-    doc,
-    invoice.balance_due,
-    rightCardX + 5.5,
-    balY + 14.8,
-    17,
-    { r: 255, g: 255, b: 255 },
-    { align: "left", bold: true }
-  );
+  drawRupeeText(doc, invoice.balance_due, rightX, balRowY, 12.2, stone900, {
+    align: "right",
+    bold: true,
+  });
 
+  // Right-aligned Amount in Words & Please pay by date
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.2);
-  doc.setTextColor(mutedCream.r, mutedCream.g, mutedCream.b);
+  doc.setTextColor(stone500.r, stone500.g, stone500.b);
+  const wordsText = amountToIndianWords(invoice.total_amount);
+  doc.text(wordsText, rightX, balRowY + 5.2, { align: "right" });
   doc.text(
     invoice.balance_due <= 0
       ? "Paid in full — Thank you!"
-      : `Please pay by ${formatDate(invoice.due_date)}`,
-    rightCardX + 5.5,
-    balY + 20.5
+      : `Please pay by ${dueDateText}`,
+    rightX,
+    balRowY + 9.4,
+    { align: "right" }
   );
 
-  // 6. FULL-WIDTH CREAM CARD: AMOUNT IN WORDS | NOTE
-  const wordsY = Math.max(y + midCardH, balY + balH) + 6;
-  const wordsH = 18;
-  doc.setFillColor(softCreamCard.r, softCreamCard.g, softCreamCard.b);
-  doc.setDrawColor(stoneBorder.r, stoneBorder.g, stoneBorder.b);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(margin, wordsY, contentWidth, wordsH, 3, 3, "FD");
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.8);
-  doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("AMOUNT IN WORDS", margin + 5.5, wordsY + 6.2);
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.4);
-  doc.setTextColor(stone900.r, stone900.g, stone900.b);
-  const wordsLines = doc.splitTextToSize(
-    amountToIndianWords(invoice.total_amount),
-    contentWidth * 0.5 - 8
-  );
-  doc.text(wordsLines.slice(0, 2), margin + 5.5, wordsY + 11.8);
-
-  const noteColX = margin + contentWidth * 0.53;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6.8);
-  doc.setTextColor(stone500.r, stone500.g, stone500.b);
-  doc.text("NOTE", noteColX, wordsY + 6.2);
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.2);
-  doc.setTextColor(stone600.r, stone600.g, stone600.b);
+  // 6. BOTTOM SOFT CREAM NOTES BANNER WITH VERTICAL GOLD LEFT ACCENT
+  const notesY = Math.max(y + 38, balRowY + 18);
   const noteStr =
     invoice.notes ||
     `Invoice for ${custName} (${formatBillingMonthLabel(invoice.billing_month)})`;
-  const noteLines = doc.splitTextToSize(noteStr, contentWidth * 0.44);
-  doc.text(noteLines.slice(0, 2), noteColX, wordsY + 11.8);
+  const noteLines = doc.splitTextToSize(noteStr, contentWidth - 14).slice(0, 3);
+  const notesH = Math.max(13, noteLines.length * 4.6 + 6.5);
+
+  doc.setFillColor(noteCardBg.r, noteCardBg.g, noteCardBg.b);
+  doc.roundedRect(margin, notesY, contentWidth, notesH, 2.5, 2.5, "F");
+
+  // Left vertical gold accent bar
+  doc.setFillColor(gold.r, gold.g, gold.b);
+  doc.rect(margin, notesY, 1.4, notesH, "F");
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.2);
+  doc.setTextColor(stone900.r, stone900.g, stone900.b);
+  doc.text(noteLines, margin + 6.5, notesY + 7.2);
 
   // 7. DECORATIVE CURVED BLACK + GOLD WAVE FOOTER
   drawPageFooter(doc, pageWidth, pageHeight, gold, deepBlack);

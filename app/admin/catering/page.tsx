@@ -167,6 +167,8 @@ export default function CateringOrdersPage() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [eventDate, setEventDate] = useState(getTodayDateString);
+  const [billDateMode, setBillDateMode] = useState<"today" | "custom">("today");
+  const [customBillDate, setCustomBillDate] = useState(getTodayDateString);
   const [eventTime, setEventTime] = useState("1:00 PM");
   const [venue, setVenue] = useState("");
   const [guestCount, setGuestCount] = useState("25");
@@ -315,6 +317,8 @@ export default function CateringOrdersPage() {
     setCustomerName("");
     setCustomerPhone("");
     setEventDate(getTodayDateString());
+    setBillDateMode("today");
+    setCustomBillDate(getTodayDateString());
     setEventTime("1:00 PM");
     setVenue("");
     setGuestCount("25");
@@ -373,6 +377,10 @@ export default function CateringOrdersPage() {
           customerPhone: customerPhone.trim(),
           venue: venue.trim(),
           eventDate: eventDate || getTodayDateString(),
+          invoiceDate:
+            billDateMode === "today"
+              ? getTodayDateString()
+              : customBillDate || getTodayDateString(),
           eventTime: eventTime.trim(),
           guestCount: Number(guestCount) || 0,
           stage,
@@ -1106,6 +1114,60 @@ export default function CateringOrdersPage() {
                     </select>
                   </div>
                 </div>
+              </div>
+
+              {/* Bill Generation Date (Today Default or Custom Date) */}
+              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-stone-800">
+                      Bill Generation Date (Invoice Date)
+                    </div>
+                    <div className="text-[11px] text-stone-500">
+                      Keep today&apos;s date (default) or choose a custom bill date.
+                    </div>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-amber-200 bg-white p-0.5 gap-1 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBillDateMode("today");
+                        setCustomBillDate(getTodayDateString());
+                      }}
+                      className={cn(
+                        "px-2.5 py-1 rounded-md text-xs font-semibold transition-all",
+                        billDateMode === "today"
+                          ? "bg-stone-900 text-amber-300"
+                          : "text-stone-600 hover:bg-stone-50"
+                      )}
+                    >
+                      Today ({formatDate(getTodayDateString())})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBillDateMode("custom")}
+                      className={cn(
+                        "px-2.5 py-1 rounded-md text-xs font-semibold transition-all",
+                        billDateMode === "custom"
+                          ? "bg-stone-900 text-amber-300"
+                          : "text-stone-600 hover:bg-stone-50"
+                      )}
+                    >
+                      Custom Date
+                    </button>
+                  </div>
+                </div>
+                {billDateMode === "custom" && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <label className="text-xs font-semibold text-stone-700">Bill Date:</label>
+                    <input
+                      type="date"
+                      value={customBillDate}
+                      onChange={(e) => setCustomBillDate(e.target.value || getTodayDateString())}
+                      className="px-2.5 py-1 text-xs sm:text-sm font-semibold rounded-lg border border-amber-300 bg-white"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Menu Items Section */}

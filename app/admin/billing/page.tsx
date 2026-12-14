@@ -23,15 +23,15 @@ import {
   ChefHat,
 } from "lucide-react";
 import { Customer, Invoice, Subscription } from "@/types";
-import { formatCurrency, cn } from "@/lib/utils";
+import { formatCurrency, formatDate, getTodayDateIST, cn } from "@/lib/utils";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 
 type BillingMode = "quick" | "auto" | "catering";
 
 export default function BillingEnginePage() {
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const currentMonthIso = useMemo(() => new Date().toISOString().slice(0, 7), []);
+  const todayIso = useMemo(() => getTodayDateIST(), []);
+  const currentMonthIso = useMemo(() => todayIso.slice(0, 7), [todayIso]);
 
   const [billingMode, setBillingMode] = useState<BillingMode>("quick");
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -42,6 +42,8 @@ export default function BillingEnginePage() {
 
   // Common Billing Fields
   const [billingMonth, setBillingMonth] = useState<string>(currentMonthIso);
+  const [billDateMode, setBillDateMode] = useState<"today" | "custom">("today");
+  const [customBillDate, setCustomBillDate] = useState<string>(todayIso);
   const [discount, setDiscount] = useState<number>(0);
   const [orderType, setOrderType] = useState<string>("Daily Tiffin");
   const [deliveryCharges, setDeliveryCharges] = useState<number>(0);
@@ -321,6 +323,7 @@ export default function BillingEnginePage() {
           cateringCustomerPhone: cateringPhone.trim(),
           cateringAddress: cateringAddress.trim() || undefined,
           billingMonth: eventDate.slice(0, 7) || billingMonth,
+          invoiceDate: billDateMode === "today" ? todayIso : customBillDate || todayIso,
           periodStart: eventDate,
           periodEnd: eventDate,
           orderType: orderType === "Daily Tiffin" ? "Catering Order" : orderType,
@@ -379,6 +382,7 @@ export default function BillingEnginePage() {
           ? {
               customerId: selectedCustomerId,
               billingMonth: fromDate.slice(0, 7) || billingMonth,
+              invoiceDate: billDateMode === "today" ? todayIso : customBillDate || todayIso,
               mode: "quick",
               periodStart: fromDate,
               periodEnd: toDate,
@@ -400,6 +404,7 @@ export default function BillingEnginePage() {
           : {
               customerId: selectedCustomerId,
               billingMonth,
+              invoiceDate: billDateMode === "today" ? todayIso : customBillDate || todayIso,
               mode: "auto",
               orderType,
               discount: Number(discount) || 0,
@@ -1140,6 +1145,69 @@ export default function BillingEnginePage() {
               </div>
             </div>
           )}
+
+          {/* Bill Generation Date (Today Default or Custom Date) */}
+          <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-stone-800">
+                  Bill Generation Date (Invoice Date)
+                </div>
+                <div className="text-[11px] text-stone-500">
+                  Defaults to today&apos;s date, or choose a custom date to print on the invoice.
+                </div>
+              </div>
+              <div className="inline-flex rounded-xl border border-amber-200 bg-white p-1 gap-1 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBillDateMode("today");
+                    setCustomBillDate(todayIso);
+                  }}
+                  className={cn(
+                    "px-3 py-1 rounded-lg text-xs font-semibold transition-all",
+                    billDateMode === "today"
+                      ? "bg-stone-900 text-amber-300 shadow-2xs"
+                      : "text-stone-600 hover:bg-stone-50"
+                  )}
+                >
+                  Today ({formatDate(todayIso)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillDateMode("custom")}
+                  className={cn(
+                    "px-3 py-1 rounded-lg text-xs font-semibold transition-all",
+                    billDateMode === "custom"
+                      ? "bg-stone-900 text-amber-300 shadow-2xs"
+                      : "text-stone-600 hover:bg-stone-50"
+                  )}
+                >
+                  Custom Date
+                </button>
+              </div>
+            </div>
+
+            {billDateMode === "custom" && (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+                <label className="text-xs font-semibold text-stone-700 shrink-0">
+                  Select Bill Date:
+                </label>
+                <input
+                  type="date"
+                  value={customBillDate}
+                  onChange={(e) => {
+                    setCustomBillDate(e.target.value || todayIso);
+                    setBillDateMode("custom");
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-amber-300 bg-white text-xs sm:text-sm font-semibold text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                />
+                <span className="text-[11px] text-stone-500">
+                  Due Date will automatically be set 7 days after this bill date.
+                </span>
+              </div>
+            )}
+          </div>
 
           {/* Shared Order Type & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

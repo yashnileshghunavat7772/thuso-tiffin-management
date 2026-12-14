@@ -21,7 +21,7 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
 
   // Business info fallback to official template data
   const businessName = settings?.business_name || "Thuso – Rakhi's Kitchen";
-  const tagline = settings?.tagline || "Tiffin Service • Catering • Party Orders";
+  const tagline = settings?.tagline || "Fresh, Pure & Nutritious Homemade Meals Daily";
   const phones = "Mob: 7875732006  |  7385843281";
   const upiPhone = settings?.upi_id || "7875732006";
   const acName = settings?.account_name || "Rakhi (Thuso Kitchen)";
@@ -55,8 +55,13 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
     invoice.advance_paid !== undefined ? invoice.advance_paid : invoice.paid_amount;
   const balanceDue = invoice.balance_due;
 
-  const invoiceDate = formatDate(invoice.created_at);
+  const orderDateText =
+    invoice.period_start && invoice.period_end && invoice.period_start !== invoice.period_end
+      ? `${formatDate(invoice.period_start)} – ${formatDate(invoice.period_end)}`
+      : formatDate(invoice.period_start || invoice.created_at);
+  const invoiceDate = formatDate(invoice.invoice_date || invoice.created_at);
   const dueDate = formatDate(invoice.due_date);
+
   const isCatering =
     invoice.invoice_number?.startsWith("CAT-") ||
     invoice.order_type?.toLowerCase().includes("catering") ||
@@ -76,7 +81,7 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
       ? "bg-emerald-700"
       : statusLabel === "PARTIALLY PAID"
       ? "bg-amber-600"
-      : "bg-red-700";
+      : "bg-[#D14848]";
 
   const finalDisplayItems =
     lineItems.length > 0
@@ -102,8 +107,7 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
     >
       {/* 1. Curved Dark + Gold Header Wave Banner */}
       <div className="relative bg-[#0B0A08] text-white overflow-hidden">
-        <div className="relative z-10 px-6 sm:px-10 pt-6 pb-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          {/* Official Thuso Logo */}
+        <div className="relative z-10 px-6 sm:px-10 pt-6 pb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center">
             <img
               src="/logo.png"
@@ -112,8 +116,7 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
             />
           </div>
 
-          {/* Right: INVOICE & Metadata */}
-          <div className="text-left sm:text-right space-y-1">
+          <div className="text-left sm:text-right space-y-0.5">
             <h1 className="text-3xl sm:text-4xl font-black tracking-wider text-[#E5A93C] uppercase">
               INVOICE
             </h1>
@@ -146,108 +149,85 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
       </div>
 
       {/* Main Content Container */}
-      <div className="px-5 sm:px-8 py-5 space-y-5">
-        {/* 2. FROM & BILL TO Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* FROM Card */}
-          <div className="bg-white rounded-2xl border border-[#E5DFD2] p-5 shadow-2xs space-y-1.5">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-stone-500">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#E5A93C] inline-block" />
-              <span>FROM</span>
-            </div>
-            <div className="text-base sm:text-lg font-extrabold text-stone-900 pt-0.5">
-              {businessName}
-            </div>
-            <div className="text-xs text-stone-600 leading-relaxed">
-              <div>Green Park, Lohegaon Wagholi Rd,</div>
-              <div>Opp. Yojna Poultry Farm, Lohegaon,</div>
-              <div>Pune – Maharashtra | Ph: {settings?.phone || "7875732006"}</div>
-            </div>
+      <div className="px-6 sm:px-12 py-6 space-y-6">
+        {/* 2. Clean 5-Column Metadata Strip (Order Date | Invoice Date | Due Date | Order Type | Status Pill) */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 items-center pb-5 border-b border-[#E5DFD2]">
+          <div>
+            <div className="text-[11px] text-[#8C8377] font-medium">Order Date</div>
+            <div className="text-sm font-extrabold text-stone-900 mt-0.5">{orderDateText}</div>
+            {invoice.event_time && (
+              <div className="text-[11px] text-[#8C8377] mt-0.5">{invoice.event_time}</div>
+            )}
           </div>
 
-          {/* BILL TO Card */}
-          <div className="bg-white rounded-2xl border border-[#E5DFD2] p-5 shadow-2xs space-y-1.5">
-            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-stone-500">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#E5A93C] inline-block" />
-              <span>BILL TO (CUSTOMER)</span>
+          <div>
+            <div className="text-[11px] text-[#8C8377] font-medium">Invoice Date</div>
+            <div className="text-sm font-extrabold text-stone-900 mt-0.5">{invoiceDate}</div>
+          </div>
+
+          <div>
+            <div className="text-[11px] text-[#8C8377] font-medium">Due Date</div>
+            <div className="text-sm font-extrabold text-stone-900 mt-0.5">{dueDate}</div>
+          </div>
+
+          <div>
+            <div className="text-[11px] text-[#8C8377] font-medium">Order Type</div>
+            <div className="text-sm font-extrabold text-stone-900 mt-0.5">{orderType}</div>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 flex sm:justify-end">
+            <span
+              className={cn(
+                "inline-flex items-center justify-center py-1.5 px-5 rounded-full text-[11px] font-extrabold uppercase tracking-wider text-white shadow-xs",
+                statusPillBg
+              )}
+            >
+              {statusLabel}
+            </span>
+          </div>
+        </div>
+
+        {/* 3. Open Two-Column BILL TO & FROM Section */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-5 border-b border-[#E5DFD2]">
+          <div className="space-y-1">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-[#9A8155]">
+              BILL TO
             </div>
             <div className="text-base sm:text-lg font-extrabold text-stone-900 pt-0.5">
               {customer?.name || "Valued Customer"}
             </div>
-            <div className="grid grid-cols-[90px_1fr] gap-y-1 text-xs pt-0.5">
-              <span className="text-stone-500">Customer ID:</span>
-              <span className="font-bold text-stone-900 font-mono">
-                {customer?.customer_number || "CUST"}
-              </span>
-              <span className="text-stone-500">Phone:</span>
-              <span className="font-bold text-stone-900">
-                {formatPhoneDisplay(customer?.phone)}
-              </span>
-              <span className="text-stone-500">Address:</span>
-              <span className="text-stone-700">
-                {customer?.address || "Pune – Maharashtra"}
-              </span>
+            <div className="text-xs text-[#6E685F] space-y-0.5 leading-relaxed">
+              <div>ID: {customer?.customer_number || "CUST"}</div>
+              <div>Phone: {formatPhoneDisplay(customer?.phone)}</div>
+              <div>Address: {customer?.address || "Pune – Maharashtra"}</div>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-[#9A8155]">
+              FROM
+            </div>
+            <div className="text-base sm:text-lg font-extrabold text-stone-900 pt-0.5">
+              {businessName}
+            </div>
+            <div className="text-xs text-[#6E685F] leading-relaxed">
+              <div>Green Park, Lohegaon Wagholi Rd,</div>
+              <div>Opp. Yojna Poultry Farm, Lohegaon,</div>
+              <div>Pune – Maharashtra | {settings?.phone || "7875732006"}</div>
             </div>
           </div>
         </div>
 
-        {/* 3. Four KPI Cards Row */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="bg-white rounded-xl border border-[#E5DFD2] p-3.5 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-              INVOICE DATE
-            </div>
-            <div className="text-sm sm:text-base font-extrabold text-stone-900 mt-1">
-              {invoiceDate}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-[#E5DFD2] p-3.5 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-              DUE DATE
-            </div>
-            <div className="text-sm sm:text-base font-extrabold text-stone-900 mt-1">
-              {dueDate}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-[#E5DFD2] p-3.5 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-              ORDER TYPE
-            </div>
-            <div className="text-sm sm:text-base font-extrabold text-stone-900 mt-1">
-              {orderType}
-            </div>
-          </div>
-
-          <div className="bg-[#14120F] rounded-xl p-3.5 shadow-2xs flex flex-col justify-between">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#E5A93C]">
-              STATUS
-            </div>
-            <div className="mt-1.5">
-              <span
-                className={cn(
-                  "block w-full text-center py-1 px-3 rounded-full text-[11px] font-extrabold uppercase tracking-wider text-white",
-                  statusPillBg
-                )}
-              >
-                {statusLabel}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* 4. Line Items Table */}
-        <div className="space-y-1.5">
-          <div className="bg-[#14120F] text-[#E5A93C] rounded-xl px-4 py-3 grid grid-cols-12 items-center text-[11px] font-extrabold uppercase tracking-wider">
-            <div className="col-span-1 text-center">#</div>
-            <div className="col-span-5 sm:col-span-5">ITEM / MEAL DESCRIPTION</div>
+        {/* 4. Minimal Open Line Items Table */}
+        <div className="space-y-0">
+          <div className="grid grid-cols-12 items-center pb-2.5 border-b-2 border-stone-900 text-[11px] font-bold uppercase tracking-wider text-[#6E685F]">
+            <div className="col-span-6">ITEM / MEAL DESCRIPTION</div>
             <div className="col-span-2 text-center">QTY</div>
             <div className="col-span-2 text-right">RATE (₹)</div>
             <div className="col-span-2 text-right">AMOUNT (₹)</div>
           </div>
 
-          <div className="bg-white rounded-xl border border-[#E5DFD2] divide-y divide-stone-100 overflow-hidden shadow-2xs">
+          <div className="divide-y divide-[#E5DFD2] border-b border-[#E5DFD2]">
             {finalDisplayItems.map((item, idx) => {
               const subtitle =
                 (item as any).unit
@@ -261,24 +241,19 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
               return (
                 <div
                   key={item.id || idx}
-                  className="px-4 py-3.5 grid grid-cols-12 items-center text-xs sm:text-sm hover:bg-stone-50/70 transition-colors"
+                  className="py-4 grid grid-cols-12 items-center text-xs sm:text-sm"
                 >
-                  <div className="col-span-1 flex justify-center">
-                    <span className="w-6 h-6 rounded-full bg-[#E5A93C] text-stone-900 font-extrabold text-xs flex items-center justify-center">
-                      {idx + 1}
-                    </span>
-                  </div>
-                  <div className="col-span-5 pr-2">
+                  <div className="col-span-6 pr-2">
                     <div className="font-bold text-stone-900">{item.description}</div>
-                    <div className="text-[11px] text-stone-500">{subtitle}</div>
+                    <div className="text-[11px] text-[#8C8377] mt-0.5">{subtitle}</div>
                   </div>
-                  <div className="col-span-2 text-center font-bold text-stone-800">
+                  <div className="col-span-2 text-center font-bold text-stone-900">
                     {item.quantity}
                   </div>
-                  <div className="col-span-2 text-right font-mono text-stone-700">
+                  <div className="col-span-2 text-right text-stone-800">
                     {formatAmountFixed(item.unit_price)}
                   </div>
-                  <div className="col-span-2 text-right font-mono font-extrabold text-stone-900">
+                  <div className="col-span-2 text-right font-extrabold text-stone-900">
                     {formatAmountFixed(item.amount)}
                   </div>
                 </div>
@@ -287,131 +262,92 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
           </div>
         </div>
 
-        {/* 5. Payment Info Card & Totals + Balance Due Card */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
-          {/* Left: Payment Information Card */}
-          <div className="md:col-span-7 bg-white rounded-2xl border border-[#E5DFD2] p-5 shadow-2xs flex flex-col justify-between space-y-3">
-            <div>
-              <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-stone-500">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#E5A93C] inline-block" />
-                <span>PAYMENT INFORMATION (UPI / BANK)</span>
-              </div>
-              <p className="text-xs text-stone-600 mt-1.5">
-                Pay via UPI to the official number
-              </p>
-
-              {/* Black UPI Pill Box */}
-              <div className="mt-2.5 bg-[#0B0A08] rounded-xl px-4 py-2.5 flex items-center justify-between">
-                <span className="text-xl sm:text-2xl font-black tracking-wide text-[#E5A93C] font-mono">
-                  {upiPhone}
-                </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-200">
-                  UPI ID / PHONE
-                </span>
-              </div>
-
-              <div className="mt-3">
-                <div className="text-[11px] text-stone-500">Account Name</div>
-                <div className="text-sm font-extrabold text-stone-900">{acName}</div>
-              </div>
-
-              {/* 4 App Chips */}
-              <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
-                {["Google Pay", "PhonePe", "Paytm", "BHIM UPI"].map((app) => (
-                  <span
-                    key={app}
-                    className="px-2.5 py-1 rounded-md bg-[#F5EFE3] border border-[#E5DFD2] text-[10px] font-bold text-stone-800"
-                  >
-                    {app}
-                  </span>
-                ))}
-              </div>
+        {/* 5. Open Split Footer Details: PAY VIA UPI (Left) & Summary Totals + Balance Due (Right) */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pt-1 items-start">
+          {/* Left: PAY VIA UPI */}
+          <div className="md:col-span-6 space-y-1.5">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-[#9A8155]">
+              PAY VIA UPI
             </div>
-
-            <div className="text-[11px] text-stone-600 pt-1">
-              After payment, share the screenshot on WhatsApp:{" "}
-              <strong className="text-stone-900">+91 {upiPhone}</strong>
+            <div className="text-2xl sm:text-3xl font-black tracking-tight text-stone-900 pt-0.5">
+              {upiPhone}
+            </div>
+            <div className="text-xs font-medium text-[#57534E]">{acName}</div>
+            <div className="text-[11px] text-[#8C8377] pt-0.5">
+              Google Pay • PhonePe • Paytm • BHIM UPI
+            </div>
+            <div className="text-xs text-[#6E685F] pt-3">
+              <div>Share the payment screenshot on WhatsApp:</div>
+              <div className="font-bold text-stone-900 mt-0.5">+91 {upiPhone}</div>
             </div>
           </div>
 
-          {/* Right: Summary Rows + Dark Gold-Bordered Balance Due Card */}
-          <div className="md:col-span-5 flex flex-col gap-3 justify-between">
-            <div className="bg-white rounded-2xl border border-[#E5DFD2] divide-y divide-stone-100 px-4 py-1.5 text-xs shadow-2xs">
-              <div className="py-2 flex items-center justify-between text-stone-600">
-                <span>Subtotal</span>
-                <span className="font-mono font-semibold text-stone-900">
-                  ₹ {formatAmountFixed(computedSubtotal)}
+          {/* Right: Financial Summary & Balance Due */}
+          <div className="md:col-span-6 space-y-2.5 text-xs sm:text-sm">
+            <div className="flex items-center justify-between text-[#57534E]">
+              <span>Subtotal</span>
+              <span className="font-bold text-stone-900">
+                ₹ {formatAmountFixed(computedSubtotal)}
+              </span>
+            </div>
+            {discountAmount > 0 && (
+              <div className="flex items-center justify-between text-rose-700">
+                <span>Discount</span>
+                <span className="font-semibold">- ₹ {formatAmountFixed(discountAmount)}</span>
+              </div>
+            )}
+            {deliveryCharges > 0 && (
+              <div className="flex items-center justify-between text-[#57534E]">
+                <span>Delivery</span>
+                <span className="font-semibold text-stone-900">
+                  + ₹ {formatAmountFixed(deliveryCharges)}
                 </span>
               </div>
-              {discountAmount > 0 && (
-                <div className="py-2 flex items-center justify-between text-rose-600 font-semibold">
-                  <span>Discount</span>
-                  <span className="font-mono">-₹ {formatAmountFixed(discountAmount)}</span>
-                </div>
-              )}
-              {deliveryCharges > 0 && (
-                <div className="py-2 flex items-center justify-between text-stone-600">
-                  <span>Delivery</span>
-                  <span className="font-mono text-stone-900">
-                    +₹ {formatAmountFixed(deliveryCharges)}
-                  </span>
-                </div>
-              )}
-              {gstAmount > 0 && (
-                <div className="py-2 flex items-center justify-between text-stone-600">
-                  <span>GST</span>
-                  <span className="font-mono text-stone-900">
-                    +₹ {formatAmountFixed(gstAmount)}
-                  </span>
-                </div>
-              )}
-              <div className="py-2 flex items-center justify-between font-bold text-stone-900">
-                <span>Total Amount</span>
-                <span className="font-mono">₹ {formatAmountFixed(grandTotal)}</span>
-              </div>
-              <div className="py-2 flex items-center justify-between text-stone-600">
-                <span>Paid / Advance</span>
-                <span className="font-mono font-semibold text-stone-900">
-                  ₹ {formatAmountFixed(advancePaid)}
+            )}
+            {gstAmount > 0 && (
+              <div className="flex items-center justify-between text-[#57534E]">
+                <span>GST</span>
+                <span className="font-semibold text-stone-900">
+                  + ₹ {formatAmountFixed(gstAmount)}
                 </span>
               </div>
+            )}
+            <div className="flex items-center justify-between text-[#57534E]">
+              <span>Total Amount</span>
+              <span className="font-extrabold text-stone-900">
+                ₹ {formatAmountFixed(grandTotal)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[#57534E]">
+              <span>Paid / Advance</span>
+              <span className="font-bold text-stone-900">
+                ₹ {formatAmountFixed(advancePaid)}
+              </span>
             </div>
 
-            {/* Balance Due Dark Card with Gold Border */}
-            <div className="bg-[#0B0A08] border-2 border-[#E5A93C] rounded-2xl p-4 text-white shadow-sm">
-              <div className="text-[10px] font-extrabold uppercase tracking-widest text-[#E5A93C]">
-                BALANCE DUE
+            <div className="border-t border-stone-900 pt-2.5 mt-1">
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm font-extrabold text-stone-900">Balance Due</span>
+                <span className="text-lg sm:text-xl font-black text-stone-900">
+                  ₹ {formatAmountFixed(balanceDue)}
+                </span>
               </div>
-              <div className="text-2xl sm:text-3xl font-black tracking-tight mt-1 font-mono">
-                ₹ {formatAmountFixed(balanceDue)}
-              </div>
-              <div className="text-[11px] text-[#D6CFC2] mt-1">
-                {balanceDue <= 0
-                  ? "Paid in full — Thank you!"
-                  : `Please pay by ${dueDate}`}
+              <div className="text-right text-[11px] text-[#8C8377] mt-1">
+                <div>{amountToIndianWords(grandTotal)}</div>
+                <div className="mt-0.5">
+                  {balanceDue <= 0 ? "Paid in full — Thank you!" : `Please pay by ${dueDate}`}
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* 6. Full-Width Cream Card: Amount In Words & Note */}
-        <div className="bg-[#F5EFE3] border border-[#E5DFD2] rounded-2xl p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-              AMOUNT IN WORDS
-            </div>
-            <div className="font-bold text-stone-900 mt-1">
-              {amountToIndianWords(grandTotal)}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
-              NOTE
-            </div>
-            <div className="text-stone-700 mt-1">
-              {invoice.notes ||
-                `Invoice for ${customer?.name || "Customer"} (${formatBillingMonthLabel(invoice.billing_month)})`}
-            </div>
+        {/* 6. Soft Cream Notes Strip with Vertical Gold Left Accent */}
+        <div className="bg-[#F3ECE0] rounded-xl overflow-hidden flex items-stretch">
+          <div className="w-1.5 bg-[#E5A93C] shrink-0" />
+          <div className="px-4 py-3.5 text-xs text-stone-700 leading-relaxed">
+            {invoice.notes ||
+              `Invoice for ${customer?.name || "Customer"} (${formatBillingMonthLabel(invoice.billing_month)})`}
           </div>
         </div>
       </div>

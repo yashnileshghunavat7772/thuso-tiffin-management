@@ -1694,10 +1694,11 @@ function buildNotesWithCateringMeta(cleanNotes: string, meta: CateringMeta): str
 
 function formatInvoiceRecord(inv: any): Invoice {
   if (!inv) return inv;
-  const { cleanNotes } = parseCateringMetaFromNotes(inv.notes);
+  const { cleanNotes, meta } = parseCateringMetaFromNotes(inv.notes);
   return {
     ...inv,
     notes: cleanNotes,
+    ...(meta.eventTime ? { event_time: meta.eventTime } : {}),
     customer: inv.customer ? formatCustomerRecord(inv.customer) : inv.customer,
   } as Invoice;
 }
@@ -1854,6 +1855,7 @@ export async function generateInvoice(params: {
   cateringCustomerPhone?: string;
   cateringAddress?: string;
   billingMonth: string; // "YYYY-MM"
+  invoiceDate?: string; // Optional custom bill generation date "YYYY-MM-DD" (defaults to today IST)
   mode?: "auto" | "quick" | "catering";
   periodStart?: string; // "YYYY-MM-DD"
   periodEnd?: string; // "YYYY-MM-DD"
@@ -2182,9 +2184,20 @@ export async function generateInvoice(params: {
   const advancePaidAmount = Math.min(advancePaid, totalAmountCalculated);
   const balanceDue = Math.max(0, Math.round((totalAmountCalculated - advancePaidAmount) * 100) / 100);
 
-  const dueDate = new Date();
-  dueDate.setDate(dueDate.getDate() + 7);
-  const dueDateStr = dueDate.toISOString().slice(0, 10);
+  const todayIst = getTodayDateIST();
+  const resolvedInvoiceDate =
+    params.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(params.invoiceDate)
+      ? params.invoiceDate
+      : todayIst;
+
+  const dueBase = new Date(`${resolvedInvoiceDate}T06:30:00.000Z`);
+  dueBase.setUTCDate(dueBase.getUTCDate() + 7);
+  const dueDateStr = dueBase.toISOString().slice(0, 10);
+
+  const invoiceCreatedAt =
+    resolvedInvoiceDate === todayIst
+      ? new Date().toISOString()
+      : `${resolvedInvoiceDate}T06:30:00.000Z`;
 
   const defaultNotes =
     params.mode === "catering"
@@ -2206,7 +2219,7 @@ export async function generateInvoice(params: {
     status: (balanceDue === 0 ? "paid" : advancePaidAmount > 0 ? "partially_paid" : "issued") as any,
     due_date: dueDateStr,
     notes: params.notes || defaultNotes,
-    created_at: new Date().toISOString(),
+    created_at: invoiceCreatedAt,
     updated_at: new Date().toISOString(),
   };
 
@@ -3434,6 +3447,7 @@ export async function createCateringOrder(params: {
   deliveryCharges?: number;
   gstPercent?: number;
   advancePaid?: number;
+  invoiceDate?: string;
   notes?: string;
 }): Promise<CateringOrderRecord> {
   const eventDate = params.eventDate || getTodayDateIST();
@@ -3459,6 +3473,7 @@ export async function createCateringOrder(params: {
     cateringCustomerPhone: params.customerPhone,
     cateringAddress: meta.venue,
     billingMonth: eventDate.slice(0, 7),
+    invoiceDate: params.invoiceDate,
     periodStart: eventDate,
     periodEnd: eventDate,
     orderType: "Catering Order",
