@@ -10,6 +10,7 @@ import {
   Users,
   Repeat,
   Truck,
+  ChefHat,
   Calculator,
   FileText,
   CreditCard,
@@ -52,6 +53,11 @@ const NAV_ITEMS = [
     label: "Delivery History",
     href: "/admin/deliveries",
     icon: Truck,
+  },
+  {
+    label: "Catering Orders",
+    href: "/admin/catering",
+    icon: ChefHat,
   },
   {
     label: "Billing Engine",

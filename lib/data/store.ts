@@ -1620,6 +1620,56 @@ export async function getCustomerCalendar(
 // ----------------------------------------------------------------------
 // INVOICES & BILLING ENGINE
 // ----------------------------------------------------------------------
+export type CateringOrderStage =
+  | "inquiry"
+  | "confirmed"
+  | "preparing"
+  | "delivered"
+  | "completed"
+  | "cancelled";
+
+export interface CateringMeta {
+  eventDate?: string;
+  eventTime?: string;
+  venue?: string;
+  guestCount?: number;
+  stage?: CateringOrderStage;
+}
+
+function parseCateringMetaFromNotes(rawNotes?: string | null): {
+  cleanNotes: string;
+  meta: CateringMeta;
+} {
+  if (!rawNotes) return { cleanNotes: "", meta: {} };
+  const match = rawNotes.match(/<!--CAT:([\s\S]*?)-->/);
+  let meta: CateringMeta = {};
+  if (match && match[1]) {
+    try {
+      meta = JSON.parse(match[1]);
+    } catch {
+      meta = {};
+    }
+  }
+  const cleanNotes = rawNotes.replace(/<!--CAT:[\s\S]*?-->/g, "").trim();
+  return { cleanNotes, meta };
+}
+
+function buildNotesWithCateringMeta(cleanNotes: string, meta: CateringMeta): string {
+  const clean = (cleanNotes || "").replace(/<!--CAT:[\s\S]*?-->/g, "").trim();
+  const tag = `<!--CAT:${JSON.stringify(meta)}-->`;
+  return clean ? `${clean} ${tag}` : tag;
+}
+
+function formatInvoiceRecord(inv: any): Invoice {
+  if (!inv) return inv;
+  const { cleanNotes } = parseCateringMetaFromNotes(inv.notes);
+  return {
+    ...inv,
+    notes: cleanNotes,
+    customer: inv.customer ? formatCustomerRecord(inv.customer) : inv.customer,
+  } as Invoice;
+}
+
 export async function getInvoices(filter?: {
   customerId?: string;
   status?: string;
@@ -1639,7 +1689,7 @@ export async function getInvoices(filter?: {
       console.error("Supabase error in getInvoices:", error);
       throw new Error(`Failed to fetch invoices: ${error.message}`);
     }
-    return (data || []) as Invoice[];
+    return ((data || []) as any[]).map(formatInvoiceRecord);
   }
 
   const store = loadLocalStore();
@@ -1648,10 +1698,12 @@ export async function getInvoices(filter?: {
   if (filter?.status && filter.status !== "all") list = list.filter((inv) => inv.status === filter.status);
 
   return list
-    .map((inv) => ({
-      ...inv,
-      customer: store.customers.find((c) => c.id === inv.customer_id),
-    }))
+    .map((inv) =>
+      formatInvoiceRecord({
+        ...inv,
+        customer: store.customers.find((c) => c.id === inv.customer_id),
+      })
+    )
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
@@ -1668,16 +1720,16 @@ export async function getInvoiceById(id: string): Promise<Invoice | null> {
       console.error(`Supabase error in getInvoiceById(${id}):`, error);
       throw new Error(`Failed to get invoice: ${error.message}`);
     }
-    return data as Invoice | null;
+    return data ? formatInvoiceRecord(data) : null;
   }
 
   const store = loadLocalStore();
   const invoice = store.invoices.find((inv) => inv.id === id);
   if (!invoice) return null;
-  return {
+  return formatInvoiceRecord({
     ...invoice,
     customer: store.customers.find((c) => c.id === invoice.customer_id),
-  };
+  });
 }
 
 function formatShortPeriodDate(isoDate: string): string {
@@ -2168,7 +2220,7 @@ export async function generateInvoice(params: {
       });
     }
 
-    return { ...invoiceRow, ...enrichedInvoiceMeta, items, customer } as Invoice;
+    return formatInvoiceRecord({ ...invoiceRow, ...enrichedInvoiceMeta, items, customer });
   }
 
   // Local fallback
@@ -2181,7 +2233,7 @@ export async function generateInvoice(params: {
   store.invoices.push(invoice);
   saveLocalStore(store);
 
-  return { ...invoice, customer };
+  return formatInvoiceRecord({ ...invoice, customer });
 }
 
 // ----------------------------------------------------------------------
@@ -2625,6 +2677,788 @@ export async function getAdminDashboardStats() {
     pendingDues,
     recentPayments,
   };
+}
+
+function formatMonthLabelSafe(monthKey: string): string {
+  const [y, m] = monthKey.split("-");
+  if (!y || !m) return monthKey;
+  const d = new Date(Number(y), Number(m) - 1, 1);
+  if (isNaN(d.getTime())) return monthKey;
+  return new Intl.DateTimeFormat("en-IN", {
+    month: "long",
+    year: "numeric",
+  }).format(d);
+}
+
+/**
+ * Computes real-time business statement for a given YYYY-MM month plus recent months overview.
+ */
+export async function getMonthlyBusinessReport(targetMonth?: string) {
+  const todayStr = getTodayDateIST();
+  const currentMonth = todayStr.slice(0, 7);
+  const monthKey =
+    targetMonth && /^\d{4}-\d{2}$/.test(targetMonth) ? targetMonth : currentMonth;
+
+  // Build candidate months list (last 6 months + selected month if earlier)
+  const [curY, curM] = currentMonth.split("-").map(Number);
+  const recentMonthKeys: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(curY, curM - 1 - i, 1);
+    recentMonthKeys.push(
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+    );
+  }
+  if (!recentMonthKeys.includes(monthKey)) {
+    recentMonthKeys.push(monthKey);
+  }
+  recentMonthKeys.sort((a, b) => b.localeCompare(a));
+
+  const minMonth = recentMonthKeys[recentMonthKeys.length - 1];
+  const maxMonth = recentMonthKeys[0];
+  const [maxY, maxM] = maxMonth.split("-").map(Number);
+  const maxDays = new Date(maxY, maxM, 0).getDate();
+  const rangeStart = `${minMonth}-01`;
+  const rangeEnd = `${maxMonth}-${String(maxDays).padStart(2, "0")}`;
+
+  const supabase = getActiveSupabase();
+  let allCustomers: Customer[] = [];
+  let allSubs: Subscription[] = [];
+  let allDeliveries: DeliveryRecord[] = [];
+  let allInvoices: Invoice[] = [];
+  let allPayments: Payment[] = [];
+
+  if (supabase) {
+    const [cRes, sRes, dRes, iRes, pRes] = await Promise.all([
+      supabase.from("customers").select("*").order("name", { ascending: true }),
+      supabase.from("subscriptions").select("*").order("created_at", { ascending: false }),
+      supabase
+        .from("delivery_records")
+        .select("*")
+        .gte("delivery_date", rangeStart)
+        .lte("delivery_date", rangeEnd),
+      supabase
+        .from("invoices")
+        .select("*, items:invoice_items(*), customer:customers(*)")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("payments")
+        .select("*, customer:customers(*)")
+        .order("payment_date", { ascending: false }),
+    ]);
+
+    if (cRes.error) throw new Error(`Failed to load customers: ${cRes.error.message}`);
+    if (sRes.error) throw new Error(`Failed to load subscriptions: ${sRes.error.message}`);
+    if (dRes.error) throw new Error(`Failed to load deliveries: ${dRes.error.message}`);
+    if (iRes.error) throw new Error(`Failed to load invoices: ${iRes.error.message}`);
+    if (pRes.error) throw new Error(`Failed to load payments: ${pRes.error.message}`);
+
+    allCustomers = ((cRes.data || []) as any[]).map(formatCustomerRecord);
+    allSubs = (sRes.data || []) as Subscription[];
+    allDeliveries = ((dRes.data || []) as DeliveryRecord[]).map((r) => ({
+      ...r,
+      status: fromDbDeliveryStatus(r.status),
+    }));
+    allInvoices = ((iRes.data || []) as any[]).map(formatInvoiceRecord);
+    allPayments = ((pRes.data || []) as any[]).map((p) => ({
+      ...p,
+      customer: p.customer ? formatCustomerRecord(p.customer) : p.customer,
+    }));
+  } else {
+    const store = loadLocalStore();
+    allCustomers = store.customers.map(formatCustomerRecord);
+    allSubs = store.subscriptions;
+    allDeliveries = store.deliveryRecords.filter(
+      (r) => r.delivery_date >= rangeStart && r.delivery_date <= rangeEnd
+    );
+    allInvoices = store.invoices.map((inv) =>
+      formatInvoiceRecord({
+        ...inv,
+        customer: store.customers.find((c) => c.id === inv.customer_id),
+      })
+    );
+    allPayments = store.payments.map((p) => ({
+      ...p,
+      customer: store.customers.find((c) => c.id === p.customer_id),
+    }));
+  }
+
+  const custMap = new Map<string, Customer>();
+  for (const c of allCustomers) custMap.set(c.id, c);
+
+  const subByCust = new Map<string, Subscription>();
+  for (const s of allSubs) {
+    const existing = subByCust.get(s.customer_id);
+    if (!existing || (existing.status !== "active" && s.status === "active")) {
+      subByCust.set(s.customer_id, s);
+    }
+  }
+
+  // Include any additional months present in invoices
+  const monthSet = new Set<string>(recentMonthKeys);
+  for (const inv of allInvoices) {
+    if (inv.billing_month && /^\d{4}-\d{2}$/.test(inv.billing_month)) {
+      monthSet.add(inv.billing_month);
+    }
+  }
+  const allMonthKeys = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+
+  const isCateringInv = (inv: Invoice) =>
+    Boolean(
+      inv.invoice_number?.startsWith("CAT-") ||
+        inv.customer?.company === "Catering Client" ||
+        inv.order_type?.toLowerCase().includes("catering")
+    );
+
+  // Compute overview per month
+  const monthsOverview = allMonthKeys.map((mKey) => {
+    const mDeliveries = allDeliveries.filter((r) => r.delivery_date?.startsWith(mKey));
+    let lunchTiffins = 0;
+    let dinnerTiffins = 0;
+    let extraTiffins = 0;
+    let liveTiffinValue = 0;
+
+    for (const r of mDeliveries) {
+      const split = splitRegularAndExtraTiffins(r, subByCust.get(r.customer_id));
+      if (split.totalQty <= 0) continue;
+      if (r.meal_type === "lunch") lunchTiffins += split.totalQty;
+      else if (r.meal_type === "dinner") dinnerTiffins += split.totalQty;
+      extraTiffins += split.extraQty;
+      liveTiffinValue += split.totalAmount;
+    }
+
+    const mInvoices = allInvoices.filter(
+      (inv) => inv.billing_month === mKey || inv.period_start?.startsWith(mKey)
+    );
+    const cateringInvs = mInvoices.filter(isCateringInv);
+    const cateringRevenue = cateringInvs.reduce((s, inv) => s + Number(inv.total_amount || 0), 0);
+    const totalBilledRevenue = mInvoices.reduce((s, inv) => s + Number(inv.total_amount || 0), 0);
+    const collectedFromInvs = mInvoices.reduce((s, inv) => s + Number(inv.paid_amount || 0), 0);
+    const pendingDues = mInvoices.reduce((s, inv) => s + Number(inv.balance_due || 0), 0);
+
+    const mPayments = allPayments.filter((p) => (p.payment_date || "").slice(0, 7) === mKey);
+    const paymentsSum = mPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+
+    return {
+      monthKey: mKey,
+      monthLabel: formatMonthLabelSafe(mKey),
+      totalTiffins: lunchTiffins + dinnerTiffins,
+      lunchTiffins,
+      dinnerTiffins,
+      extraTiffins,
+      liveTiffinValue: Math.round(liveTiffinValue * 100) / 100,
+      cateringCount: cateringInvs.length,
+      cateringRevenue: Math.round(cateringRevenue * 100) / 100,
+      totalBilledRevenue: Math.round(totalBilledRevenue * 100) / 100,
+      collectedPayments: Math.round(Math.max(collectedFromInvs, paymentsSum) * 100) / 100,
+      pendingDues: Math.round(pendingDues * 100) / 100,
+    };
+  });
+
+  // Detailed breakdown for selected monthKey
+  const monthDeliveries = allDeliveries.filter((r) => r.delivery_date?.startsWith(monthKey));
+  const monthInvoices = allInvoices.filter(
+    (inv) => inv.billing_month === monthKey || inv.period_start?.startsWith(monthKey)
+  );
+  const monthPayments = allPayments.filter(
+    (p) => (p.payment_date || "").slice(0, 7) === monthKey
+  );
+
+  let lunchTiffins = 0;
+  let dinnerTiffins = 0;
+  let extraTiffins = 0;
+  let skippedCount = 0;
+  let liveTiffinValue = 0;
+
+  const dailyMap = new Map<
+    string,
+    {
+      date: string;
+      lunchTiffins: number;
+      dinnerTiffins: number;
+      extraTiffins: number;
+      totalTiffins: number;
+      skippedCount: number;
+      dailyRevenue: number;
+    }
+  >();
+
+  const custStatMap = new Map<
+    string,
+    {
+      customerId: string;
+      customerNumber: string;
+      name: string;
+      phone: string;
+      isCatering: boolean;
+      lunchTiffins: number;
+      dinnerTiffins: number;
+      extraTiffins: number;
+      totalTiffins: number;
+      estimatedTiffinAmount: number;
+      invoicedAmount: number;
+      paidAmount: number;
+      balanceDue: number;
+    }
+  >();
+
+  const ensureCustStat = (customerId: string) => {
+    let entry = custStatMap.get(customerId);
+    if (!entry) {
+      const cust = custMap.get(customerId);
+      entry = {
+        customerId,
+        customerNumber: cust?.customer_number || "—",
+        name: cust?.name || "Customer",
+        phone: cust?.phone || "—",
+        isCatering: Boolean(
+          cust?.company === "Catering Client" || cust?.customer_number?.startsWith("CAT-")
+        ),
+        lunchTiffins: 0,
+        dinnerTiffins: 0,
+        extraTiffins: 0,
+        totalTiffins: 0,
+        estimatedTiffinAmount: 0,
+        invoicedAmount: 0,
+        paidAmount: 0,
+        balanceDue: 0,
+      };
+      custStatMap.set(customerId, entry);
+    }
+    return entry;
+  };
+
+  const deliveryEntries: Array<{
+    date: string;
+    customerNumber: string;
+    customerName: string;
+    phone: string;
+    mealType: string;
+    status: string;
+    quantity: number;
+    regularQty: number;
+    extraQty: number;
+    amount: number;
+    notes: string;
+  }> = [];
+
+  for (const r of monthDeliveries) {
+    const cust = custMap.get(r.customer_id);
+    const sub = subByCust.get(r.customer_id);
+    const isSkipped =
+      r.status === "cancelled" || r.status === "not_taken" || r.status === "no_meal";
+
+    let dayRow = dailyMap.get(r.delivery_date);
+    if (!dayRow) {
+      dayRow = {
+        date: r.delivery_date,
+        lunchTiffins: 0,
+        dinnerTiffins: 0,
+        extraTiffins: 0,
+        totalTiffins: 0,
+        skippedCount: 0,
+        dailyRevenue: 0,
+      };
+      dailyMap.set(r.delivery_date, dayRow);
+    }
+
+    if (isSkipped) {
+      skippedCount += 1;
+      dayRow.skippedCount += 1;
+      deliveryEntries.push({
+        date: r.delivery_date,
+        customerNumber: cust?.customer_number || "—",
+        customerName: cust?.name || "Customer",
+        phone: cust?.phone || "—",
+        mealType: r.meal_type,
+        status: r.status,
+        quantity: 0,
+        regularQty: 0,
+        extraQty: 0,
+        amount: 0,
+        notes: r.notes || "",
+      });
+      continue;
+    }
+
+    const split = splitRegularAndExtraTiffins(r, sub);
+    if (split.totalQty <= 0) continue;
+
+    const cStat = ensureCustStat(r.customer_id);
+    if (r.meal_type === "lunch") {
+      lunchTiffins += split.totalQty;
+      dayRow.lunchTiffins += split.totalQty;
+      cStat.lunchTiffins += split.totalQty;
+    } else if (r.meal_type === "dinner") {
+      dinnerTiffins += split.totalQty;
+      dayRow.dinnerTiffins += split.totalQty;
+      cStat.dinnerTiffins += split.totalQty;
+    }
+
+    extraTiffins += split.extraQty;
+    dayRow.extraTiffins += split.extraQty;
+    dayRow.totalTiffins += split.totalQty;
+    dayRow.dailyRevenue += split.totalAmount;
+    liveTiffinValue += split.totalAmount;
+
+    cStat.extraTiffins += split.extraQty;
+    cStat.totalTiffins += split.totalQty;
+    cStat.estimatedTiffinAmount += split.totalAmount;
+
+    deliveryEntries.push({
+      date: r.delivery_date,
+      customerNumber: cust?.customer_number || "—",
+      customerName: cust?.name || "Customer",
+      phone: cust?.phone || "—",
+      mealType: r.meal_type,
+      status: r.status,
+      quantity: split.totalQty,
+      regularQty: split.regularQty,
+      extraQty: split.extraQty,
+      amount: Math.round(split.totalAmount * 100) / 100,
+      notes: r.notes || "",
+    });
+  }
+
+  let tiffinInvoiced = 0;
+  let cateringOrdersCount = 0;
+  let cateringRevenue = 0;
+  let totalBilledRevenue = 0;
+  let collectedFromInvs = 0;
+  let pendingDues = 0;
+
+  const invoicesList = monthInvoices.map((inv) => {
+    const cust = inv.customer || custMap.get(inv.customer_id);
+    const cat = isCateringInv(inv);
+    const amt = Number(inv.total_amount || 0);
+    const paid = Number(inv.paid_amount || 0);
+    const due = Number(inv.balance_due || 0);
+
+    totalBilledRevenue += amt;
+    collectedFromInvs += paid;
+    pendingDues += due;
+    if (cat) {
+      cateringOrdersCount += 1;
+      cateringRevenue += amt;
+    } else {
+      tiffinInvoiced += amt;
+    }
+
+    const cStat = ensureCustStat(inv.customer_id);
+    cStat.invoicedAmount += amt;
+    cStat.paidAmount += paid;
+    cStat.balanceDue += due;
+
+    const itemsSummary = (inv.items || [])
+      .filter((it) => it.meal_type !== "discount" && it.meal_type !== "adjustment")
+      .map((it) => `${it.description} (${it.quantity} x ₹${it.unit_price})`)
+      .join("; ");
+
+    return {
+      id: inv.id,
+      invoiceNumber: inv.invoice_number,
+      type: cat ? "Catering" : "Tiffin",
+      customerName: cust?.name || "Customer",
+      customerNumber: cust?.customer_number || "—",
+      phone: cust?.phone || "—",
+      periodStart: inv.period_start,
+      periodEnd: inv.period_end,
+      totalAmount: amt,
+      paidAmount: paid,
+      balanceDue: due,
+      status: inv.status,
+      dueDate: inv.due_date,
+      itemsSummary,
+      notes: inv.notes || "",
+    };
+  });
+
+  const paymentsList = monthPayments.map((p) => {
+    const cust = p.customer || custMap.get(p.customer_id);
+    return {
+      id: p.id,
+      paymentDate: (p.payment_date || "").slice(0, 10),
+      receiptNumber: p.receipt_number || "—",
+      customerName: cust?.name || "Customer",
+      phone: cust?.phone || "—",
+      amount: Number(p.amount || 0),
+      method: p.payment_method,
+      transactionId: p.transaction_id || "—",
+      notes: p.notes || "",
+    };
+  });
+
+  const paymentsLedgerTotal = paymentsList.reduce((s, p) => s + p.amount, 0);
+  const collectedPayments = Math.max(collectedFromInvs, paymentsLedgerTotal);
+
+  const customerBreakdown = Array.from(custStatMap.values())
+    .map((c) => ({
+      ...c,
+      estimatedTiffinAmount: Math.round(c.estimatedTiffinAmount * 100) / 100,
+      invoicedAmount: Math.round(c.invoicedAmount * 100) / 100,
+      paidAmount: Math.round(c.paidAmount * 100) / 100,
+      balanceDue: Math.round(c.balanceDue * 100) / 100,
+    }))
+    .sort((a, b) => b.totalTiffins - a.totalTiffins || b.invoicedAmount - a.invoicedAmount);
+
+  const dailyBreakdown = Array.from(dailyMap.values())
+    .map((d) => ({
+      ...d,
+      dailyRevenue: Math.round(d.dailyRevenue * 100) / 100,
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  deliveryEntries.sort((a, b) =>
+    b.date.localeCompare(a.date) || a.customerName.localeCompare(b.customerName)
+  );
+
+  const activeSubscribers = allCustomers.filter((c) => c.status === "active").length;
+
+  return {
+    monthKey,
+    monthLabel: formatMonthLabelSafe(monthKey),
+    isCurrentMonth: monthKey === currentMonth,
+    generatedAt: new Date().toISOString(),
+    summary: {
+      activeSubscribers,
+      totalTiffinsDelivered: lunchTiffins + dinnerTiffins,
+      lunchTiffins,
+      dinnerTiffins,
+      extraTiffins,
+      skippedCount,
+      liveTiffinValue: Math.round(liveTiffinValue * 100) / 100,
+      tiffinInvoiced: Math.round(tiffinInvoiced * 100) / 100,
+      cateringOrdersCount,
+      cateringRevenue: Math.round(cateringRevenue * 100) / 100,
+      totalBilledRevenue: Math.round(totalBilledRevenue * 100) / 100,
+      collectedPayments: Math.round(collectedPayments * 100) / 100,
+      pendingDues: Math.round(pendingDues * 100) / 100,
+    },
+    monthsOverview,
+    customerBreakdown,
+    dailyBreakdown,
+    deliveryEntries,
+    invoicesList,
+    paymentsList,
+  };
+}
+
+// ----------------------------------------------------------------------
+// CATERING ORDERS MANAGEMENT
+// ----------------------------------------------------------------------
+export interface CateringOrderRecord {
+  id: string;
+  invoiceNumber: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  venue: string;
+  eventDate: string;
+  eventTime: string;
+  guestCount: number;
+  stage: CateringOrderStage;
+  items: InvoiceItem[];
+  subtotal: number;
+  discountAmount: number;
+  deliveryCharges: number;
+  gstAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  balanceDue: number;
+  paymentStatus: string;
+  notes: string;
+  createdAt: string;
+  invoice: Invoice;
+}
+
+function toCateringOrderRecord(rawInv: any): CateringOrderRecord {
+  const { cleanNotes, meta } = parseCateringMetaFromNotes(rawInv.notes);
+  const formatted = formatInvoiceRecord(rawInv);
+  const items = (formatted.items || []).filter(
+    (it) => it.meal_type !== "discount" && it.meal_type !== "adjustment" && it.unit_price > 0
+  );
+  const subtotal = items.reduce((s, it) => s + Number(it.amount || 0), 0);
+  const discountItem = (formatted.items || []).find((it) => it.meal_type === "discount");
+  const deliveryItem = (formatted.items || []).find(
+    (it) => it.meal_type === "adjustment" && it.description === "Delivery Charges"
+  );
+  const gstItem = (formatted.items || []).find(
+    (it) => it.meal_type === "adjustment" && it.description?.startsWith("GST")
+  );
+
+  const defaultStage: CateringOrderStage =
+    formatted.status === "cancelled"
+      ? "cancelled"
+      : formatted.balance_due <= 0
+      ? "completed"
+      : "confirmed";
+
+  return {
+    id: formatted.id,
+    invoiceNumber: formatted.invoice_number,
+    customerId: formatted.customer_id,
+    customerName: formatted.customer?.name || "Customer",
+    customerPhone: formatted.customer?.phone || "—",
+    venue: meta.venue || formatted.customer?.address || "Event Venue",
+    eventDate: meta.eventDate || formatted.period_start || formatted.created_at.slice(0, 10),
+    eventTime: meta.eventTime || "",
+    guestCount: Number(meta.guestCount || 0),
+    stage: meta.stage || defaultStage,
+    items,
+    subtotal: Math.round(subtotal * 100) / 100,
+    discountAmount: discountItem ? Math.abs(Number(discountItem.amount || 0)) : 0,
+    deliveryCharges: deliveryItem ? Number(deliveryItem.amount || 0) : 0,
+    gstAmount: gstItem ? Number(gstItem.amount || 0) : 0,
+    totalAmount: Number(formatted.total_amount || 0),
+    paidAmount: Number(formatted.paid_amount || 0),
+    balanceDue: Number(formatted.balance_due || 0),
+    paymentStatus: formatted.status,
+    notes: cleanNotes,
+    createdAt: formatted.created_at,
+    invoice: formatted,
+  };
+}
+
+export async function getCateringOrders(): Promise<CateringOrderRecord[]> {
+  const supabase = getActiveSupabase();
+  let rawInvoices: any[] = [];
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("invoices")
+      .select("*, items:invoice_items(*), customer:customers(*)")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Supabase error in getCateringOrders:", error);
+      throw new Error(`Failed to load catering orders: ${error.message}`);
+    }
+    rawInvoices = data || [];
+  } else {
+    const store = loadLocalStore();
+    rawInvoices = store.invoices.map((inv) => ({
+      ...inv,
+      customer: store.customers.find((c) => c.id === inv.customer_id),
+    }));
+  }
+
+  return rawInvoices
+    .filter((inv) => {
+      const custCompany = inv.customer?.company || "";
+      const rawNotes = String(inv.notes || "");
+      return (
+        String(inv.invoice_number || "").startsWith("CAT-") ||
+        custCompany === "Catering Client" ||
+        rawNotes.includes("<!--CAT:") ||
+        rawNotes.toLowerCase().includes("catering")
+      );
+    })
+    .map(toCateringOrderRecord)
+    .sort(
+      (a, b) =>
+        b.eventDate.localeCompare(a.eventDate) || b.createdAt.localeCompare(a.createdAt)
+    );
+}
+
+export async function createCateringOrder(params: {
+  customerName: string;
+  customerPhone: string;
+  venue?: string;
+  eventDate: string;
+  eventTime?: string;
+  guestCount?: number;
+  stage?: CateringOrderStage;
+  items: Array<{ description: string; quantity: number; unit?: string; unit_price: number }>;
+  discount?: number;
+  deliveryCharges?: number;
+  gstPercent?: number;
+  advancePaid?: number;
+  notes?: string;
+}): Promise<CateringOrderRecord> {
+  const eventDate = params.eventDate || getTodayDateIST();
+  const meta: CateringMeta = {
+    eventDate,
+    eventTime: params.eventTime?.trim() || "",
+    venue: params.venue?.trim() || "Catering / Event Venue",
+    guestCount: Math.max(0, Number(params.guestCount) || 0),
+    stage: params.stage || "confirmed",
+  };
+
+  const humanNote =
+    params.notes?.trim() ||
+    `Catering Order for ${params.customerName.trim()} on ${eventDate}${
+      meta.eventTime ? ` at ${meta.eventTime}` : ""
+    }${meta.venue ? ` (${meta.venue})` : ""}`;
+
+  const encodedNotes = buildNotesWithCateringMeta(humanNote, meta);
+
+  const inv = await generateInvoice({
+    mode: "catering",
+    cateringCustomerName: params.customerName,
+    cateringCustomerPhone: params.customerPhone,
+    cateringAddress: meta.venue,
+    billingMonth: eventDate.slice(0, 7),
+    periodStart: eventDate,
+    periodEnd: eventDate,
+    orderType: "Catering Order",
+    discount: Number(params.discount) || 0,
+    deliveryCharges: Number(params.deliveryCharges) || 0,
+    gstPercent: Number(params.gstPercent) || 0,
+    advancePaid: Number(params.advancePaid) || 0,
+    customItems: params.items,
+    notes: encodedNotes,
+  });
+
+  // Also record advance payment entry in payments ledger if advancePaid > 0
+  if (Number(params.advancePaid) > 0) {
+    const supabase = getActiveSupabase();
+    const payRow = {
+      id: crypto.randomUUID(),
+      customer_id: inv.customer_id,
+      invoice_id: inv.id,
+      amount: Math.min(Number(params.advancePaid), Number(inv.total_amount)),
+      payment_method: "upi",
+      transaction_id: `CAT-ADV-${Date.now()}`,
+      status: "completed",
+      payment_date: new Date().toISOString(),
+      receipt_number: `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      notes: `Advance for Catering Order ${inv.invoice_number}`,
+      recorded_by: null,
+      created_at: new Date().toISOString(),
+    };
+    if (supabase) {
+      await supabase.from("payments").insert(payRow).then(() => {});
+    } else {
+      const store = loadLocalStore();
+      store.payments.push(payRow as Payment);
+      saveLocalStore(store);
+    }
+  }
+
+  return toCateringOrderRecord({ ...inv, notes: encodedNotes });
+}
+
+export async function updateCateringOrder(
+  invoiceId: string,
+  updates: {
+    stage?: CateringOrderStage;
+    eventDate?: string;
+    eventTime?: string;
+    venue?: string;
+    guestCount?: number;
+    notes?: string;
+  }
+): Promise<CateringOrderRecord | null> {
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { data: rawInv, error: fetchErr } = await supabase
+      .from("invoices")
+      .select("*, items:invoice_items(*), customer:customers(*)")
+      .eq("id", invoiceId)
+      .maybeSingle();
+
+    if (fetchErr) throw new Error(`Failed to load catering order: ${fetchErr.message}`);
+    if (!rawInv) return null;
+
+    const { cleanNotes, meta } = parseCateringMetaFromNotes(rawInv.notes);
+    const nextMeta: CateringMeta = {
+      ...meta,
+      ...(updates.stage !== undefined ? { stage: updates.stage } : {}),
+      ...(updates.eventDate !== undefined ? { eventDate: updates.eventDate } : {}),
+      ...(updates.eventTime !== undefined ? { eventTime: updates.eventTime } : {}),
+      ...(updates.venue !== undefined ? { venue: updates.venue } : {}),
+      ...(updates.guestCount !== undefined ? { guestCount: Number(updates.guestCount) || 0 } : {}),
+    };
+    const nextNotes = buildNotesWithCateringMeta(
+      updates.notes !== undefined ? updates.notes : cleanNotes,
+      nextMeta
+    );
+
+    const nextInvStatus =
+      nextMeta.stage === "cancelled"
+        ? "cancelled"
+        : rawInv.status === "cancelled"
+        ? Number(rawInv.balance_due) <= 0
+          ? "paid"
+          : Number(rawInv.paid_amount) > 0
+          ? "partially_paid"
+          : "issued"
+        : rawInv.status;
+
+    const nextPeriodDate = nextMeta.eventDate || rawInv.period_start;
+
+    const { data: updatedInv, error: updErr } = await supabase
+      .from("invoices")
+      .update({
+        notes: nextNotes,
+        status: nextInvStatus,
+        period_start: nextPeriodDate,
+        period_end: nextPeriodDate,
+        billing_month: nextPeriodDate.slice(0, 7),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", invoiceId)
+      .select("*, items:invoice_items(*), customer:customers(*)")
+      .single();
+
+    if (updErr) throw new Error(`Failed to update catering order: ${updErr.message}`);
+    return toCateringOrderRecord(updatedInv);
+  }
+
+  const store = loadLocalStore();
+  const idx = store.invoices.findIndex((i) => i.id === invoiceId);
+  if (idx === -1) return null;
+
+  const existing = store.invoices[idx];
+  const { cleanNotes, meta } = parseCateringMetaFromNotes(existing.notes);
+  const nextMeta: CateringMeta = { ...meta, ...updates };
+  const nextNotes = buildNotesWithCateringMeta(
+    updates.notes !== undefined ? updates.notes : cleanNotes,
+    nextMeta
+  );
+  const nextDate = nextMeta.eventDate || existing.period_start;
+
+  store.invoices[idx] = {
+    ...existing,
+    notes: nextNotes,
+    period_start: nextDate,
+    period_end: nextDate,
+    billing_month: nextDate.slice(0, 7),
+    status:
+      nextMeta.stage === "cancelled"
+        ? "cancelled"
+        : existing.status === "cancelled"
+        ? Number(existing.balance_due) <= 0
+          ? "paid"
+          : Number(existing.paid_amount) > 0
+          ? "partially_paid"
+          : "issued"
+        : existing.status,
+    updated_at: new Date().toISOString(),
+  };
+  saveLocalStore(store);
+
+  return toCateringOrderRecord({
+    ...store.invoices[idx],
+    customer: store.customers.find((c) => c.id === existing.customer_id),
+  });
+}
+
+export async function deleteCateringOrder(invoiceId: string): Promise<boolean> {
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    await supabase.from("payments").update({ invoice_id: null }).eq("invoice_id", invoiceId);
+    await supabase.from("invoice_items").delete().eq("invoice_id", invoiceId);
+    const { error } = await supabase.from("invoices").delete().eq("id", invoiceId);
+    if (error) throw new Error(`Failed to delete catering order: ${error.message}`);
+    return true;
+  }
+
+  const store = loadLocalStore();
+  const idx = store.invoices.findIndex((i) => i.id === invoiceId);
+  if (idx === -1) return false;
+  store.invoices.splice(idx, 1);
+  saveLocalStore(store);
+  return true;
 }
 
 // ----------------------------------------------------------------------
