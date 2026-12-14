@@ -1341,6 +1341,47 @@ export async function bulkUpdateDeliveries(params: {
   return result.savedCount;
 }
 
+async function fetchAllDeliveryRowsInRange(
+  supabase: NonNullable<ReturnType<typeof getActiveSupabase>>,
+  options: {
+    select: string;
+    fromDate?: string;
+    toDate?: string;
+    mealFilter?: string;
+    ascending?: boolean;
+  }
+): Promise<any[]> {
+  const PAGE_SIZE = 1000;
+  const rows: any[] = [];
+  let offset = 0;
+
+  while (true) {
+    let q = supabase
+      .from("delivery_records")
+      .select(options.select)
+      .order("delivery_date", { ascending: options.ascending ?? true })
+      .order("id", { ascending: true })
+      .range(offset, offset + PAGE_SIZE - 1);
+
+    if (options.fromDate) q = q.gte("delivery_date", options.fromDate);
+    if (options.toDate) q = q.lte("delivery_date", options.toDate);
+    if (options.mealFilter === "lunch" || options.mealFilter === "dinner") {
+      q = q.eq("meal_type", options.mealFilter);
+    }
+
+    const { data, error } = await q;
+    if (error) {
+      throw new Error(`Failed to fetch deliveries: ${error.message}`);
+    }
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+    offset += PAGE_SIZE;
+  }
+
+  return rows;
+}
+
 export interface DeliveryLogItem {
   id: string;
   delivery_date: string;
@@ -1420,22 +1461,13 @@ export async function getDeliveryLogs(params: {
 
   const supabase = getActiveSupabase();
   if (supabase) {
-    let q = supabase
-      .from("delivery_records")
-      .select("*, customer:customers(*)")
-      .gte("delivery_date", fromDate)
-      .lte("delivery_date", toDate)
-      .order("delivery_date", { ascending: false });
-
-    if (mealFilter === "lunch" || mealFilter === "dinner") {
-      q = q.eq("meal_type", mealFilter);
-    }
-
-    const { data, error } = await q;
-    if (error) {
-      console.error("Supabase error in getDeliveryLogs:", error);
-      throw new Error(`Failed to fetch delivery logs: ${error.message}`);
-    }
+    const data = await fetchAllDeliveryRowsInRange(supabase, {
+      select: "*, customer:customers(*)",
+      fromDate,
+      toDate,
+      mealFilter,
+      ascending: false,
+    });
 
     const dedupedRange = new Map<string, DeliveryLogItem>();
     for (const r of (data || []) as any[]) {
@@ -2728,14 +2760,15 @@ export async function getMonthlyBusinessReport(targetMonth?: string) {
   let allPayments: Payment[] = [];
 
   if (supabase) {
-    const [cRes, sRes, dRes, iRes, pRes] = await Promise.all([
+    const [cRes, sRes, deliveryRows, iRes, pRes] = await Promise.all([
       supabase.from("customers").select("*").order("name", { ascending: true }),
       supabase.from("subscriptions").select("*").order("created_at", { ascending: false }),
-      supabase
-        .from("delivery_records")
-        .select("*")
-        .gte("delivery_date", rangeStart)
-        .lte("delivery_date", rangeEnd),
+      fetchAllDeliveryRowsInRange(supabase, {
+        select: "*",
+        fromDate: rangeStart,
+        toDate: rangeEnd,
+        ascending: true,
+      }),
       supabase
         .from("invoices")
         .select("*, items:invoice_items(*), customer:customers(*)")
@@ -2748,13 +2781,12 @@ export async function getMonthlyBusinessReport(targetMonth?: string) {
 
     if (cRes.error) throw new Error(`Failed to load customers: ${cRes.error.message}`);
     if (sRes.error) throw new Error(`Failed to load subscriptions: ${sRes.error.message}`);
-    if (dRes.error) throw new Error(`Failed to load deliveries: ${dRes.error.message}`);
     if (iRes.error) throw new Error(`Failed to load invoices: ${iRes.error.message}`);
     if (pRes.error) throw new Error(`Failed to load payments: ${pRes.error.message}`);
 
     allCustomers = ((cRes.data || []) as any[]).map(formatCustomerRecord);
     allSubs = (sRes.data || []) as Subscription[];
-    allDeliveries = ((dRes.data || []) as DeliveryRecord[]).map((r) => ({
+    allDeliveries = ((deliveryRows || []) as DeliveryRecord[]).map((r) => ({
       ...r,
       status: fromDbDeliveryStatus(r.status),
     }));
