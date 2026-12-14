@@ -14,10 +14,14 @@ import {
   Download,
   MessageSquare,
   Sparkles,
+  Edit3,
+  Trash2,
+  Loader2,
 } from "lucide-react";
 import { Invoice } from "@/types";
 import { formatCurrency, formatDate, getInvoiceStatusDetails, cn } from "@/lib/utils";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
+import EditInvoiceModal from "@/components/EditInvoiceModal";
 
 export default function InvoicesListPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -27,19 +31,48 @@ export default function InvoicesListPage() {
   const [shareTargetInvoice, setShareTargetInvoice] = useState<Invoice | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+  const [deletingInvoice, setDeletingInvoice] = useState<Invoice | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 4000);
   };
 
-  useEffect(() => {
-    fetch(`/api/invoices?status=${statusFilter}`)
+  const fetchInvoices = () => {
+    setLoading(true);
+    fetch(`/api/invoices?status=${statusFilter}`, { cache: "no-store" })
       .then((res) => res.json())
-      .then((data) => setInvoices(data))
+      .then((data) => setInvoices(Array.isArray(data) ? data : []))
       .catch(console.error)
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    fetchInvoices();
   }, [statusFilter]);
+
+  const handleConfirmDelete = async () => {
+    if (!deletingInvoice) return;
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/invoices/${deletingInvoice.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to delete invoice");
+      }
+      setInvoices((prev) => prev.filter((i) => i.id !== deletingInvoice.id));
+      showToast(`Deleted invoice ${deletingInvoice.invoice_number}.`);
+      setDeletingInvoice(null);
+    } catch (err: any) {
+      showToast(err.message || "Error deleting invoice");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -165,6 +198,22 @@ export default function InvoicesListPage() {
                           >
                             <FileText className="w-3.5 h-3.5" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingInvoice(inv)}
+                            title="Edit Invoice Price or Paid/Unpaid Status"
+                            className="p-1.5 rounded-lg text-stone-600 hover:text-amber-700 hover:bg-amber-50 transition-colors"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingInvoice(inv)}
+                            title="Delete Invoice"
+                            className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                           <Link
                             href={`/admin/invoices/${inv.id}`}
                             className="inline-flex items-center gap-1 font-semibold text-thuso-600 hover:text-thuso-700 hover:underline ml-1"
@@ -190,6 +239,56 @@ export default function InvoicesListPage() {
         initialMode={shareModalMode}
         onNotify={showToast}
       />
+
+      <EditInvoiceModal
+        isOpen={!!editingInvoice}
+        onClose={() => setEditingInvoice(null)}
+        invoice={editingInvoice}
+        onSaved={(updated) => {
+          setInvoices((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+        }}
+        onNotify={showToast}
+      />
+
+      {deletingInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-sm p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-stone-900">Delete Invoice?</h3>
+                <p className="text-xs text-stone-600 mt-1">
+                  This will permanently remove{" "}
+                  <strong className="font-mono">{deletingInvoice.invoice_number}</strong> for{" "}
+                  <strong>{deletingInvoice.customer?.name || "Customer"}</strong> across all bills
+                  and monthly reports.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingInvoice(null)}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-60"
+              >
+                {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Delete Invoice</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

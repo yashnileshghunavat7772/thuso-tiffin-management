@@ -31,10 +31,17 @@ import {
   Moon,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Sparkles,
+  ChefHat,
+  Edit3,
+  Users,
+  Loader2,
 } from "lucide-react";
-import { Customer, Subscription } from "@/types";
-import { formatDate, formatCurrency, getTodayDateIST, cn } from "@/lib/utils";
+import { Customer, Subscription, Invoice } from "@/types";
+import { formatDate, formatCurrency, getTodayDateIST, getInvoiceStatusDetails, cn } from "@/lib/utils";
+import EditInvoiceModal from "@/components/EditInvoiceModal";
 
 export default function CustomerProfilePage() {
   const params = useParams();
@@ -81,6 +88,13 @@ export default function CustomerProfilePage() {
     "all_taken" | "lunch" | "dinner" | "extra" | "skipped" | null
   >(null);
 
+  // Lifetime Till-Date Tiffins, Catering Orders & Invoices state
+  const [historySummary, setHistorySummary] = useState<any>(null);
+  const [showAllTiffinDates, setShowAllTiffinDates] = useState(false);
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+  const [deletingInvoice, setDeletingInvoice] = useState<Invoice | null>(null);
+  const [isDeletingInvoice, setIsDeletingInvoice] = useState(false);
+
   const toggleBreakdownFilter = (
     filter: "all_taken" | "lunch" | "dinner" | "extra" | "skipped"
   ) => {
@@ -113,6 +127,7 @@ export default function CustomerProfilePage() {
         setCustomer(data.customer);
         setSubscription(data.subscription);
         setCalendarData(data.calendar);
+        setHistorySummary(data.historySummary || null);
         syncPlanForm(data.subscription);
       }
     } catch (err) {
@@ -128,7 +143,7 @@ export default function CustomerProfilePage() {
     setLoadingCalendar(true);
     try {
       const [y, m] = nextMonth.split("-");
-      const res = await fetch(`/api/customers/${customerId}?calendar=true&year=${y}&month=${parseInt(m, 10)}`, {
+      const res = await fetch(`/api/customers/${customerId}?calendar=true&history=false&year=${y}&month=${parseInt(m, 10)}`, {
         cache: "no-store",
       });
       if (res.ok) {
@@ -759,6 +774,461 @@ export default function CustomerProfilePage() {
         })()}
       </div>
 
+      {/* Lifetime Till-Date Sections: 1. Tiffin Orders & 2. Catering Orders (Separate Sections) */}
+      {historySummary && (
+        <div className="space-y-6">
+          {/* SECTION 1: Tiffin Orders Taken Till Date */}
+          <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                  <Utensils className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Tiffin History Taken Till Date
+                  </h2>
+                  <p className="text-[11px] text-stone-500">
+                    Complete tiffin consumption up to {formatDate(historySummary.asOfDate)} across all months
+                  </p>
+                </div>
+              </div>
+
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 self-start sm:self-auto">
+                Till {formatDate(historySummary.asOfDate)}
+              </span>
+            </div>
+
+            {/* Till-Date KPI Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="p-3.5 rounded-xl bg-stone-900 text-white">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-stone-300">
+                  Total Tiffins (Till Date)
+                </div>
+                <div className="text-2xl font-black text-amber-400 mt-1">
+                  {historySummary.tiffinSummary?.totalTiffins ?? 0}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                  Lunch Taken
+                </div>
+                <div className="text-xl font-black text-stone-900 mt-1">
+                  {historySummary.tiffinSummary?.lunchTiffins ?? 0}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-800">
+                  Dinner Taken
+                </div>
+                <div className="text-xl font-black text-stone-900 mt-1">
+                  {historySummary.tiffinSummary?.dinnerTiffins ?? 0}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-purple-50/70 border border-purple-200">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-purple-800">
+                  Extra Tiffins
+                </div>
+                <div className="text-xl font-black text-stone-900 mt-1">
+                  {historySummary.tiffinSummary?.extraTiffins ?? 0}
+                </div>
+              </div>
+              <div className="col-span-2 sm:col-span-1 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                  Tiffin Value
+                </div>
+                <div className="text-lg font-black text-emerald-900 mt-1">
+                  {formatCurrency(historySummary.tiffinSummary?.totalBillableAmount ?? 0)}
+                </div>
+              </div>
+            </div>
+
+            {/* Month-by-Month Tiffin Totals Table */}
+            {(historySummary.tiffinSummary?.monthlyBreakdown || []).length === 0 ? (
+              <p className="text-xs text-stone-500">
+                No tiffin deliveries recorded yet for this customer till date.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="overflow-x-auto border border-stone-200 rounded-xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-stone-50 border-b border-stone-200 text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                        <th className="py-2.5 px-3">Month</th>
+                        <th className="py-2.5 px-3 text-right">Lunch</th>
+                        <th className="py-2.5 px-3 text-right">Dinner</th>
+                        <th className="py-2.5 px-3 text-right">Extra</th>
+                        <th className="py-2.5 px-3 text-right">Total Tiffins</th>
+                        <th className="py-2.5 px-3 text-right">Est. Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {(historySummary.tiffinSummary?.monthlyBreakdown || []).map((m: any) => (
+                        <tr
+                          key={m.monthKey}
+                          onClick={() => handleMonthChange(m.monthKey)}
+                          className="hover:bg-amber-50/50 cursor-pointer transition-colors"
+                          title="Click to load this month in the calendar above"
+                        >
+                          <td className="py-2.5 px-3 font-bold text-stone-900">{m.monthLabel}</td>
+                          <td className="py-2.5 px-3 text-right text-stone-700">{m.lunchQty}</td>
+                          <td className="py-2.5 px-3 text-right text-stone-700">{m.dinnerQty}</td>
+                          <td className="py-2.5 px-3 text-right text-purple-700 font-semibold">
+                            {m.extraQty}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-extrabold text-stone-900">
+                            {m.totalQty}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-bold text-emerald-700">
+                            {formatCurrency(m.billableAmount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Toggle Date-Wise All Tiffin Entries */}
+                {(historySummary.tiffinSummary?.recentEntries || []).length > 0 && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTiffinDates((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-thuso-700 hover:text-thuso-800"
+                    >
+                      {showAllTiffinDates ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                      <span>
+                        {showAllTiffinDates
+                          ? "Hide all date-wise tiffin entries"
+                          : `View all date-wise tiffin entries till date (${historySummary.tiffinSummary.recentEntries.length})`}
+                      </span>
+                    </button>
+
+                    {showAllTiffinDates && (
+                      <div className="mt-2 max-h-72 overflow-y-auto border border-stone-200 rounded-xl">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead className="sticky top-0 bg-stone-50 border-b border-stone-200 text-[10px] font-bold uppercase text-stone-500">
+                            <tr>
+                              <th className="py-2 px-3">Date</th>
+                              <th className="py-2 px-3">Meal</th>
+                              <th className="py-2 px-3">Status</th>
+                              <th className="py-2 px-3 text-right">Qty</th>
+                              <th className="py-2 px-3 text-right">Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-stone-100">
+                            {historySummary.tiffinSummary.recentEntries.map((entry: any) => (
+                              <tr key={entry.id} className="hover:bg-stone-50/70">
+                                <td className="py-2 px-3 font-medium text-stone-800">
+                                  {formatDate(entry.date)}
+                                </td>
+                                <td className="py-2 px-3 capitalize text-stone-600">
+                                  {entry.mealType}
+                                </td>
+                                <td className="py-2 px-3 capitalize">
+                                  <span
+                                    className={cn(
+                                      "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
+                                      entry.quantity > 0
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-stone-100 text-stone-500"
+                                    )}
+                                  >
+                                    {entry.status.replace("_", " ")}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 text-right font-bold text-stone-900">
+                                  {entry.quantity}
+                                </td>
+                                <td className="py-2 px-3 text-right font-semibold text-stone-800">
+                                  {formatCurrency(entry.amount)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Tiffin Bills / Invoices for this customer */}
+            {(historySummary.tiffinInvoices || []).length > 0 && (
+              <div className="pt-3 border-t border-stone-100 space-y-2.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-stone-600">
+                  Generated Tiffin Invoices ({historySummary.tiffinInvoices.length})
+                </div>
+                <div className="overflow-x-auto border border-stone-200 rounded-xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-stone-50 border-b border-stone-200 text-[10px] font-bold uppercase text-stone-500">
+                        <th className="py-2 px-3">Invoice #</th>
+                        <th className="py-2 px-3">Month</th>
+                        <th className="py-2 px-3 text-right">Total</th>
+                        <th className="py-2 px-3 text-right">Paid</th>
+                        <th className="py-2 px-3 text-right">Balance</th>
+                        <th className="py-2 px-3">Status</th>
+                        <th className="py-2 px-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100">
+                      {historySummary.tiffinInvoices.map((inv: Invoice) => {
+                        const st = getInvoiceStatusDetails(inv.status);
+                        return (
+                          <tr key={inv.id} className="hover:bg-stone-50/70">
+                            <td className="py-2.5 px-3 font-mono font-bold text-stone-900">
+                              {inv.invoice_number}
+                            </td>
+                            <td className="py-2.5 px-3 text-stone-600">{inv.billing_month}</td>
+                            <td className="py-2.5 px-3 text-right font-bold text-stone-900">
+                              {formatCurrency(inv.total_amount)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-semibold text-emerald-700">
+                              {formatCurrency(inv.paid_amount)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-bold text-rose-600">
+                              {formatCurrency(inv.balance_due)}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={cn(
+                                  "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border",
+                                  st.color
+                                )}
+                              >
+                                {st.label}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingInvoice(inv)}
+                                  title="Edit Invoice"
+                                  className="p-1 rounded-md text-stone-600 hover:text-amber-700 hover:bg-amber-50"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingInvoice(inv)}
+                                  title="Delete Invoice"
+                                  className="p-1 rounded-md text-rose-500 hover:text-rose-700 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                                <Link
+                                  href={`/admin/invoices/${inv.id}`}
+                                  className="text-thuso-700 font-semibold hover:underline ml-1"
+                                >
+                                  View
+                                </Link>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* SECTION 2: Catering Orders Taken Till Date */}
+          <div className="bg-white border border-amber-200/80 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                  <ChefHat className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-stone-900">
+                    Catering Orders Taken Till Date
+                  </h2>
+                  <p className="text-[11px] text-stone-500">
+                    All catering bookings &amp; bills for {customer.name} up to{" "}
+                    {formatDate(historySummary.asOfDate)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                  {historySummary.cateringTotals?.totalOrders ?? 0} Orders
+                </span>
+                <Link
+                  href="/admin/catering"
+                  className="text-xs font-bold text-amber-700 hover:text-amber-800 hover:underline"
+                >
+                  Open Catering Section →
+                </Link>
+              </div>
+            </div>
+
+            {/* Catering Totals Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+                <div className="text-[10px] font-bold uppercase text-stone-500">
+                  Catering Orders
+                </div>
+                <div className="text-xl font-black text-stone-900 mt-1">
+                  {historySummary.cateringTotals?.totalOrders ?? 0}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200">
+                <div className="text-[10px] font-bold uppercase text-amber-800">
+                  Total Catering Amount
+                </div>
+                <div className="text-lg font-black text-stone-900 mt-1">
+                  {formatCurrency(historySummary.cateringTotals?.totalAmount ?? 0)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                <div className="text-[10px] font-bold uppercase text-emerald-800">
+                  Paid / Advance
+                </div>
+                <div className="text-lg font-black text-emerald-700 mt-1">
+                  {formatCurrency(historySummary.cateringTotals?.paidAmount ?? 0)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200">
+                <div className="text-[10px] font-bold uppercase text-rose-800">
+                  Pending Balance
+                </div>
+                <div className="text-lg font-black text-rose-700 mt-1">
+                  {formatCurrency(historySummary.cateringTotals?.balanceDue ?? 0)}
+                </div>
+              </div>
+            </div>
+
+            {(historySummary.cateringOrders || []).length === 0 ? (
+              <div className="p-6 rounded-xl border border-dashed border-stone-300 bg-stone-50/60 text-center text-xs text-stone-500">
+                No catering orders recorded for {customer.name} yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {historySummary.cateringOrders.map((cat: any) => {
+                  const st = getInvoiceStatusDetails(cat.status);
+                  return (
+                    <div
+                      key={cat.id}
+                      className="rounded-xl border border-stone-200 bg-stone-50/50 p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-stone-900 text-amber-300">
+                            {cat.invoiceNumber}
+                          </span>
+                          <span className="text-xs font-bold text-stone-800">
+                            Event: {formatDate(cat.eventDate)}
+                            {cat.eventTime ? ` • ${cat.eventTime}` : ""}
+                          </span>
+                          {cat.guestCount > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-stone-600">
+                              <Users className="w-3 h-3" /> {cat.guestCount} Guests
+                            </span>
+                          )}
+                          {cat.venue && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-stone-600">
+                              <MapPin className="w-3 h-3" /> {cat.venue}
+                            </span>
+                          )}
+                        </div>
+
+                        <span
+                          className={cn(
+                            "px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border self-start sm:self-auto",
+                            st.color
+                          )}
+                        >
+                          {st.label}
+                        </span>
+                      </div>
+
+                      {cat.items && cat.items.length > 0 && (
+                        <div className="bg-white rounded-lg border border-stone-200/80 divide-y divide-stone-100 text-xs">
+                          {cat.items.map((it: any) => (
+                            <div
+                              key={it.id}
+                              className="px-3 py-1.5 flex items-center justify-between gap-2"
+                            >
+                              <span className="font-medium text-stone-800">
+                                {it.description}{" "}
+                                <span className="text-stone-400">
+                                  ({it.quantity} × {formatCurrency(it.unit_price)})
+                                </span>
+                              </span>
+                              <span className="font-bold text-stone-900">
+                                {formatCurrency(it.amount)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                        <div className="flex items-center gap-3 text-stone-600">
+                          <span>
+                            Total:{" "}
+                            <strong className="text-stone-900">
+                              {formatCurrency(cat.totalAmount)}
+                            </strong>
+                          </span>
+                          <span>
+                            Paid:{" "}
+                            <strong className="text-emerald-700">
+                              {formatCurrency(cat.paidAmount)}
+                            </strong>
+                          </span>
+                          <span>
+                            Due:{" "}
+                            <strong className="text-rose-600">
+                              {formatCurrency(cat.balanceDue)}
+                            </strong>
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingInvoice(cat.invoice)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-amber-50 text-stone-700 font-semibold"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit Price / Status</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingInvoice(cat.invoice)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 font-semibold"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                          <Link
+                            href={`/admin/invoices/${cat.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-900 text-amber-300 font-bold"
+                          >
+                            <span>View Bill</span>
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Profile Details Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Contact & Delivery Details */}
@@ -1179,6 +1649,74 @@ export default function CustomerProfilePage() {
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{deleting ? "Deleting..." : "Yes, Delete Customer"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <EditInvoiceModal
+        isOpen={!!editingInvoice}
+        onClose={() => setEditingInvoice(null)}
+        invoice={editingInvoice}
+        onSaved={() => {
+          fetchProfile(selectedMonth);
+        }}
+        onNotify={(msg) => {
+          setToast(msg);
+          setTimeout(() => setToast(null), 4000);
+        }}
+      />
+
+      {deletingInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-stone-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-stone-900">Delete Invoice?</h3>
+                <p className="text-xs text-stone-600 mt-1">
+                  This removes{" "}
+                  <strong className="font-mono">{deletingInvoice.invoice_number}</strong> from{" "}
+                  <strong>{customer.name}</strong>&apos;s billing history, dashboard, and all monthly
+                  reports.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingInvoice(null)}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingInvoice}
+                onClick={async () => {
+                  setIsDeletingInvoice(true);
+                  try {
+                    const res = await fetch(`/api/invoices/${deletingInvoice.id}`, {
+                      method: "DELETE",
+                    });
+                    if (res.ok) {
+                      setDeletingInvoice(null);
+                      setToast(`Invoice ${deletingInvoice.invoice_number} deleted.`);
+                      setTimeout(() => setToast(null), 4000);
+                      fetchProfile(selectedMonth);
+                    }
+                  } finally {
+                    setIsDeletingInvoice(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-60"
+              >
+                {isDeletingInvoice && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Delete Invoice</span>
               </button>
             </div>
           </div>

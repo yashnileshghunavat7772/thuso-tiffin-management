@@ -6,8 +6,11 @@ import {
   getSubscriptionByCustomerId,
   upsertCustomerSubscription,
   getCustomerCalendar,
+  getCustomerLifetimeSummary,
 } from "@/lib/data/store";
 import { getTodayDateIST } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(
   request: NextRequest,
@@ -16,6 +19,7 @@ export async function GET(
   try {
     const searchParams = request.nextUrl.searchParams;
     const includeCalendar = searchParams.get("calendar") === "true";
+    const includeHistory = searchParams.get("history") !== "false";
 
     if (includeCalendar) {
       const todayParts = getTodayDateIST().split("-");
@@ -25,10 +29,17 @@ export async function GET(
       if (!calendarData.customer) {
         return NextResponse.json({ error: "Customer not found" }, { status: 404 });
       }
+      const historySummary = includeHistory
+        ? await getCustomerLifetimeSummary(params.id, {
+            customer: calendarData.customer,
+            subscription: calendarData.subscription,
+          })
+        : null;
       return NextResponse.json({
         customer: calendarData.customer,
         subscription: calendarData.subscription,
         calendar: calendarData,
+        historySummary,
       });
     }
 
@@ -40,10 +51,15 @@ export async function GET(
       return NextResponse.json({ error: "Customer not found" }, { status: 404 });
     }
 
+    const historySummary = includeHistory
+      ? await getCustomerLifetimeSummary(params.id, { customer, subscription })
+      : null;
+
     return NextResponse.json({
       customer,
       subscription,
       calendar: null,
+      historySummary,
     });
   } catch (error: any) {
     console.error(`GET /api/customers/${params.id} error:`, error);

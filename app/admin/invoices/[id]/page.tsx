@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Printer,
@@ -13,11 +13,15 @@ import {
   FileText,
   MessageSquare,
   Download,
+  Edit3,
+  Trash2,
+  Loader2,
 } from "lucide-react";
 import { Invoice, BusinessSettings } from "@/types";
 import { formatCurrency } from "@/lib/utils";
 import InvoiceTemplate from "@/components/InvoiceTemplate";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
+import EditInvoiceModal from "@/components/EditInvoiceModal";
 import RazorpayCheckoutButton from "@/components/RazorpayCheckoutButton";
 import {
   shareInvoiceWhatsAppText,
@@ -27,6 +31,7 @@ import {
 
 export default function InvoiceDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const invoiceId = params.id as string;
 
   const [invoice, setInvoice] = useState<Invoice | null>(null);
@@ -41,14 +46,17 @@ export default function InvoiceDetailPage() {
   const [sharingPdf, setSharingPdf] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const fetchInvoice = async () => {
     setLoading(true);
     try {
       const [resInv, resSet] = await Promise.all([
-        fetch(`/api/invoices/${invoiceId}`),
-        fetch("/api/settings"),
+        fetch(`/api/invoices/${invoiceId}`, { cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }),
       ]);
       if (resInv.ok) {
         const data = await resInv.json();
@@ -220,6 +228,22 @@ export default function InvoiceDetailPage() {
           )}
 
           <button
+            onClick={() => setEditModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-colors shadow-2xs"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>Edit Invoice</span>
+          </button>
+
+          <button
+            onClick={() => setDeleteModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-colors shadow-2xs"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete</span>
+          </button>
+
+          <button
             onClick={handlePrint}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-colors shadow-2xs"
           >
@@ -335,6 +359,71 @@ export default function InvoiceDetailPage() {
           setTimeout(() => setToast(null), 5000);
         }}
       />
+
+      <EditInvoiceModal
+        isOpen={editModalOpen}
+        onClose={() => setEditModalOpen(false)}
+        invoice={invoice}
+        onSaved={(updated) => setInvoice(updated)}
+        onNotify={(msg) => {
+          setToast(msg);
+          setTimeout(() => setToast(null), 5000);
+        }}
+      />
+
+      {deleteModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-stone-200 shadow-2xl w-full max-w-sm p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-rose-100 text-rose-600 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-stone-900">Delete This Invoice?</h3>
+                <p className="text-xs text-stone-600 mt-1">
+                  Deleting <strong className="font-mono">{invoice.invoice_number}</strong> will
+                  permanently remove it from billing, customer history, and all monthly reports.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  try {
+                    const res = await fetch(`/api/invoices/${invoice.id}`, {
+                      method: "DELETE",
+                    });
+                    if (res.ok) {
+                      router.push("/admin/invoices");
+                    } else {
+                      const err = await res.json().catch(() => ({}));
+                      setToast(err.error || "Failed to delete invoice");
+                      setDeleteModalOpen(false);
+                    }
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-60"
+              >
+                {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Delete Permanently</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

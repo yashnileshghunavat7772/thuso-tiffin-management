@@ -1345,6 +1345,7 @@ async function fetchAllDeliveryRowsInRange(
   supabase: NonNullable<ReturnType<typeof getActiveSupabase>>,
   options: {
     select: string;
+    customerId?: string;
     fromDate?: string;
     toDate?: string;
     mealFilter?: string;
@@ -1363,6 +1364,7 @@ async function fetchAllDeliveryRowsInRange(
       .order("id", { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1);
 
+    if (options.customerId) q = q.eq("customer_id", options.customerId);
     if (options.fromDate) q = q.gte("delivery_date", options.fromDate);
     if (options.toDate) q = q.lte("delivery_date", options.toDate);
     if (options.mealFilter === "lunch" || options.mealFilter === "dinner") {
@@ -1646,6 +1648,249 @@ export async function getCustomerCalendar(
       cancelledCount,
       totalBillable,
     },
+  };
+}
+
+export async function getCustomerLifetimeSummary(
+  customerId: string,
+  prefetched?: { customer?: Customer | null; subscription?: Subscription | null }
+) {
+  const [customer, sub] = await Promise.all([
+    prefetched && "customer" in prefetched
+      ? Promise.resolve(prefetched.customer || null)
+      : getCustomerById(customerId),
+    prefetched && "subscription" in prefetched
+      ? Promise.resolve(prefetched.subscription || null)
+      : getSubscriptionByCustomerId(customerId),
+  ]);
+
+  if (!customer) return null;
+
+  const todayStr = getTodayDateIST();
+  const cleanCustPhone = (customer.phone || "").replace(/\D/g, "").slice(-10);
+
+  let records: DeliveryRecord[] = [];
+  let rawInvoices: any[] = [];
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const [deliveryRows, allInvRes] = await Promise.all([
+      fetchAllDeliveryRowsInRange(supabase, {
+        select: "*",
+        customerId,
+        toDate: todayStr,
+        ascending: false,
+      }),
+      supabase
+        .from("invoices")
+        .select("*, items:invoice_items(*), customer:customers(*)")
+        .order("created_at", { ascending: false }),
+    ]);
+
+    if (allInvRes.error) {
+      throw new Error(`Failed to fetch customer invoices: ${allInvRes.error.message}`);
+    }
+
+    records = ((deliveryRows || []) as DeliveryRecord[]).map((r) => ({
+      ...r,
+      status: fromDbDeliveryStatus(r.status),
+    }));
+
+    rawInvoices = ((allInvRes.data || []) as any[]).filter((inv) => {
+      if (inv.customer_id === customerId) return true;
+      const invPhone = (inv.customer?.phone || "").replace(/\D/g, "").slice(-10);
+      const isCat =
+        inv.invoice_number?.startsWith("CAT-") ||
+        inv.customer?.company === "Catering Client";
+      return Boolean(cleanCustPhone && cleanCustPhone.length >= 10 && isCat && invPhone === cleanCustPhone);
+    });
+  } else {
+    const store = loadLocalStore();
+    records = store.deliveryRecords
+      .filter((r) => r.customer_id === customerId && r.delivery_date <= todayStr)
+      .sort((a, b) => b.delivery_date.localeCompare(a.delivery_date));
+
+    rawInvoices = store.invoices
+      .map((inv) => ({
+        ...inv,
+        customer: store.customers.find((c) => c.id === inv.customer_id),
+      }))
+      .filter((inv) => {
+        if (inv.customer_id === customerId) return true;
+        const invPhone = (inv.customer?.phone || "").replace(/\D/g, "").slice(-10);
+        const isCat =
+          inv.invoice_number?.startsWith("CAT-") ||
+          inv.customer?.company === "Catering Client";
+        return Boolean(cleanCustPhone && cleanCustPhone.length >= 10 && isCat && invPhone === cleanCustPhone);
+      })
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  let totalTiffins = 0;
+  let lunchTiffins = 0;
+  let dinnerTiffins = 0;
+  let extraTiffins = 0;
+  let skippedCount = 0;
+  let totalBillableAmount = 0;
+
+  const monthMap = new Map<
+    string,
+    {
+      monthKey: string;
+      monthLabel: string;
+      lunchQty: number;
+      dinnerQty: number;
+      extraQty: number;
+      totalQty: number;
+      skippedCount: number;
+      billableAmount: number;
+    }
+  >();
+
+  const recentEntries: Array<{
+    id: string;
+    date: string;
+    mealType: MealType;
+    status: DeliveryStatus;
+    quantity: number;
+    regularQty: number;
+    extraQty: number;
+    amount: number;
+    notes: string;
+  }> = [];
+
+  for (const r of records) {
+    const mKey = (r.delivery_date || "").slice(0, 7);
+    let mRow = monthMap.get(mKey);
+    if (!mRow) {
+      mRow = {
+        monthKey: mKey,
+        monthLabel: mKey ? formatMonthLabelSafe(mKey) : "Unknown",
+        lunchQty: 0,
+        dinnerQty: 0,
+        extraQty: 0,
+        totalQty: 0,
+        skippedCount: 0,
+        billableAmount: 0,
+      };
+      monthMap.set(mKey, mRow);
+    }
+
+    const isSkipped =
+      r.status === "cancelled" || r.status === "not_taken" || r.status === "no_meal";
+    if (isSkipped) {
+      skippedCount += 1;
+      mRow.skippedCount += 1;
+      recentEntries.push({
+        id: r.id,
+        date: r.delivery_date,
+        mealType: r.meal_type,
+        status: r.status,
+        quantity: 0,
+        regularQty: 0,
+        extraQty: 0,
+        amount: 0,
+        notes: r.notes || "",
+      });
+      continue;
+    }
+
+    const split = splitRegularAndExtraTiffins(r, sub);
+    if (split.totalQty <= 0) continue;
+
+    totalTiffins += split.totalQty;
+    if (r.meal_type === "lunch") {
+      lunchTiffins += split.totalQty;
+      mRow.lunchQty += split.totalQty;
+    } else if (r.meal_type === "dinner") {
+      dinnerTiffins += split.totalQty;
+      mRow.dinnerQty += split.totalQty;
+    }
+    extraTiffins += split.extraQty;
+    totalBillableAmount += split.totalAmount;
+
+    mRow.extraQty += split.extraQty;
+    mRow.totalQty += split.totalQty;
+    mRow.billableAmount += split.totalAmount;
+
+    recentEntries.push({
+      id: r.id,
+      date: r.delivery_date,
+      mealType: r.meal_type,
+      status: r.status,
+      quantity: split.totalQty,
+      regularQty: split.regularQty,
+      extraQty: split.extraQty,
+      amount: split.totalAmount,
+      notes: r.notes || "",
+    });
+  }
+
+  const monthlyBreakdown = Array.from(monthMap.values())
+    .map((m) => ({ ...m, billableAmount: Math.round(m.billableAmount * 100) / 100 }))
+    .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+
+  const allInvoices = rawInvoices.map(formatInvoiceRecord);
+  const isCateringInv = (inv: Invoice) =>
+    Boolean(
+      inv.invoice_number?.startsWith("CAT-") ||
+        inv.customer?.company === "Catering Client" ||
+        inv.order_type?.toLowerCase().includes("catering")
+    );
+
+  const cateringOrders = rawInvoices
+    .filter((raw) => isCateringInv(formatInvoiceRecord(raw)))
+    .map((raw) => {
+      const { meta } = parseCateringMetaFromNotes(raw.notes);
+      const formatted = formatInvoiceRecord(raw);
+      const items = (formatted.items || []).filter(
+        (it) => it.meal_type !== "discount" && it.meal_type !== "adjustment" && it.unit_price > 0
+      );
+      return {
+        id: formatted.id,
+        invoiceNumber: formatted.invoice_number,
+        eventDate: meta.eventDate || formatted.period_start || formatted.created_at.slice(0, 10),
+        eventTime: meta.eventTime || "",
+        venue: meta.venue || formatted.customer?.address || "",
+        guestCount: Number(meta.guestCount || 0),
+        stage: meta.stage || (formatted.status === "cancelled" ? "cancelled" : formatted.status === "paid" ? "completed" : "confirmed"),
+        items,
+        totalAmount: Number(formatted.total_amount || 0),
+        paidAmount: Number(formatted.paid_amount || 0),
+        balanceDue: Number(formatted.balance_due || 0),
+        status: formatted.status,
+        notes: formatted.notes || "",
+        invoice: formatted,
+      };
+    })
+    .sort((a, b) => b.eventDate.localeCompare(a.eventDate));
+
+  const tiffinInvoices = allInvoices.filter((inv) => !isCateringInv(inv));
+
+  const activeCat = cateringOrders.filter((c) => c.status !== "cancelled");
+  const cateringTotals = {
+    totalOrders: cateringOrders.length,
+    totalAmount: Math.round(activeCat.reduce((s, c) => s + c.totalAmount, 0) * 100) / 100,
+    paidAmount: Math.round(activeCat.reduce((s, c) => s + c.paidAmount, 0) * 100) / 100,
+    balanceDue: Math.round(activeCat.reduce((s, c) => s + c.balanceDue, 0) * 100) / 100,
+  };
+
+  return {
+    asOfDate: todayStr,
+    tiffinSummary: {
+      totalTiffins,
+      lunchTiffins,
+      dinnerTiffins,
+      extraTiffins,
+      skippedCount,
+      totalBillableAmount: Math.round(totalBillableAmount * 100) / 100,
+      monthlyBreakdown,
+      recentEntries,
+    },
+    cateringOrders,
+    cateringTotals,
+    tiffinInvoices,
+    allInvoices,
   };
 }
 
@@ -2552,6 +2797,350 @@ export async function updateInvoicePaymentStatus(params: {
   }
 
   return getInvoiceById(existing.id);
+}
+
+export async function updateInvoiceDetails(params: {
+  invoiceId: string;
+  items?: Array<{
+    description: string;
+    quantity: number;
+    unit?: string;
+    unit_price: number;
+    meal_type?: string;
+  }>;
+  discount?: number;
+  deliveryCharges?: number;
+  gstPercent?: number;
+  totalAmount?: number;
+  status?: "paid" | "partially_paid" | "issued" | "overdue" | "cancelled";
+  paidAmount?: number;
+  paymentMethod?: string;
+  invoiceDate?: string;
+  dueDate?: string;
+  notes?: string;
+}): Promise<Invoice | null> {
+  const supabase = getActiveSupabase();
+  const now = new Date().toISOString();
+
+  // Fetch raw invoice so any embedded <!--CAT:{...}--> metadata in notes is preserved
+  let rawInv: any = null;
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("invoices")
+      .select("*, items:invoice_items(*), customer:customers(*)")
+      .eq("id", params.invoiceId)
+      .maybeSingle();
+    if (error) throw new Error(`Failed to fetch invoice: ${error.message}`);
+    rawInv = data;
+  } else {
+    const store = loadLocalStore();
+    rawInv = store.invoices.find((i) => i.id === params.invoiceId) || null;
+  }
+
+  if (!rawInv) return null;
+
+  const { cleanNotes, meta } = parseCateringMetaFromNotes(rawInv.notes);
+  const hasCatMeta = Boolean(rawInv.notes && String(rawInv.notes).includes("<!--CAT:"));
+  const updatedHumanNote = params.notes !== undefined ? params.notes.trim() : cleanNotes;
+  const finalNotes = hasCatMeta
+    ? buildNotesWithCateringMeta(updatedHumanNote, meta)
+    : updatedHumanNote;
+
+  // Rebuild line items if provided
+  let nextItems: any[] | null = null;
+  let computedTotal = Number(rawInv.total_amount || 0);
+
+  if (params.items && params.items.length > 0) {
+    nextItems = [];
+    let subtotal = 0;
+
+    for (const it of params.items) {
+      const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
+      const unitPrice = Math.max(0, Number(it.unit_price) || 0);
+      const amt = Math.round(qty * unitPrice * 100) / 100;
+      subtotal += amt;
+      nextItems.push({
+        id: crypto.randomUUID(),
+        invoice_id: params.invoiceId,
+        description: it.description.trim() || "Meal / Service Item",
+        quantity: qty,
+        unit_price: unitPrice,
+        amount: amt,
+        meal_type: it.meal_type || "lunch",
+        created_at: now,
+      });
+    }
+
+    const disc = Math.max(0, Number(params.discount) || 0);
+    let running = subtotal;
+    if (disc > 0) {
+      nextItems.push({
+        id: crypto.randomUUID(),
+        invoice_id: params.invoiceId,
+        description: "Discount / Loyalty Adjustment",
+        quantity: 1,
+        unit_price: -disc,
+        amount: -disc,
+        meal_type: "discount",
+        created_at: now,
+      });
+      running -= disc;
+    }
+
+    const deliv = Math.max(0, Number(params.deliveryCharges) || 0);
+    if (deliv > 0) {
+      nextItems.push({
+        id: crypto.randomUUID(),
+        invoice_id: params.invoiceId,
+        description: "Delivery Charges",
+        quantity: 1,
+        unit_price: deliv,
+        amount: deliv,
+        meal_type: "adjustment",
+        created_at: now,
+      });
+      running += deliv;
+    }
+
+    const gstPct = Math.max(0, Number(params.gstPercent) || 0);
+    const gstAmt = gstPct > 0 ? Math.round(((Math.max(0, running) * gstPct) / 100) * 100) / 100 : 0;
+    if (gstAmt > 0) {
+      nextItems.push({
+        id: crypto.randomUUID(),
+        invoice_id: params.invoiceId,
+        description: `GST (${gstPct}%)`,
+        quantity: 1,
+        unit_price: gstAmt,
+        amount: gstAmt,
+        meal_type: "adjustment",
+        created_at: now,
+      });
+      running += gstAmt;
+    }
+
+    computedTotal = Math.max(0, Math.round(running * 100) / 100);
+  } else if (params.totalAmount !== undefined && Number(params.totalAmount) >= 0) {
+    computedTotal = Math.round(Number(params.totalAmount) * 100) / 100;
+  }
+
+  // Determine target paidAmount & invoice status
+  const requestedStatus = params.status || (rawInv.status as any);
+  let targetPaid = Number(rawInv.paid_amount || 0);
+  let finalStatus: string = requestedStatus;
+
+  if (requestedStatus === "paid") {
+    targetPaid = computedTotal;
+    finalStatus = "paid";
+  } else if (requestedStatus === "issued" || requestedStatus === "overdue") {
+    targetPaid = 0;
+    finalStatus = requestedStatus;
+  } else if (requestedStatus === "partially_paid") {
+    const rawPaid =
+      params.paidAmount !== undefined ? Number(params.paidAmount) : Number(rawInv.paid_amount || 0);
+    targetPaid = Math.max(0, Math.min(computedTotal, Math.round(rawPaid * 100) / 100));
+    finalStatus = targetPaid >= computedTotal && computedTotal > 0 ? "paid" : targetPaid > 0 ? "partially_paid" : "issued";
+  } else if (requestedStatus === "cancelled") {
+    targetPaid = 0;
+    finalStatus = "cancelled";
+  } else {
+    targetPaid = Math.min(computedTotal, targetPaid);
+  }
+
+  const finalBalance =
+    finalStatus === "cancelled"
+      ? 0
+      : Math.max(0, Math.round((computedTotal - targetPaid) * 100) / 100);
+
+  if (finalStatus !== "cancelled") {
+    if (finalBalance <= 0.01 && computedTotal > 0 && requestedStatus !== "issued" && requestedStatus !== "overdue") {
+      finalStatus = "paid";
+    } else if (targetPaid > 0 && finalBalance > 0) {
+      finalStatus = "partially_paid";
+    }
+  }
+
+  const nextCreatedAt =
+    params.invoiceDate && /^\d{4}-\d{2}-\d{2}$/.test(params.invoiceDate)
+      ? `${params.invoiceDate}T06:30:00.000Z`
+      : rawInv.created_at;
+  const nextDueDate =
+    params.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(params.dueDate)
+      ? params.dueDate
+      : rawInv.due_date;
+
+  if (supabase) {
+    const { error: updErr } = await supabase
+      .from("invoices")
+      .update({
+        total_amount: computedTotal,
+        paid_amount: targetPaid,
+        balance_due: finalBalance,
+        status: finalStatus,
+        due_date: nextDueDate,
+        notes: finalNotes,
+        created_at: nextCreatedAt,
+        updated_at: now,
+      })
+      .eq("id", params.invoiceId);
+
+    if (updErr) {
+      throw new Error(`Failed to update invoice: ${updErr.message}`);
+    }
+
+    if (nextItems) {
+      await supabase.from("invoice_items").delete().eq("invoice_id", params.invoiceId);
+      if (nextItems.length > 0) {
+        const { error: itemsErr } = await supabase.from("invoice_items").insert(nextItems);
+        if (itemsErr) {
+          throw new Error(`Invoice updated, but failed to update line items: ${itemsErr.message}`);
+        }
+      }
+    }
+
+    // Keep linked payments table synchronized so Reports, Payments Ledger & Dashboard stay accurate
+    const { data: linkedPayments } = await supabase
+      .from("payments")
+      .select("*")
+      .eq("invoice_id", params.invoiceId);
+
+    const existingSum = (linkedPayments || []).reduce(
+      (s: number, p: any) => s + Number(p.amount || 0),
+      0
+    );
+
+    if (Math.abs(existingSum - targetPaid) > 0.01) {
+      if (targetPaid <= 0) {
+        await supabase.from("payments").delete().eq("invoice_id", params.invoiceId);
+      } else if (existingSum < targetPaid) {
+        const diff = Math.round((targetPaid - existingSum) * 100) / 100;
+        const receiptNum = `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+        await supabase.from("payments").insert({
+          id: crypto.randomUUID(),
+          customer_id: rawInv.customer_id,
+          invoice_id: params.invoiceId,
+          amount: diff,
+          payment_method: params.paymentMethod || "upi",
+          transaction_id: `EDIT-${Date.now()}`,
+          status: "completed",
+          payment_date: now,
+          receipt_number: receiptNum,
+          notes: `Payment updated on invoice ${rawInv.invoice_number}`,
+          recorded_by: null,
+          created_at: now,
+        });
+      } else {
+        // Price decreased or paid amount lowered below existing sum: replace linked payment rows cleanly
+        await supabase.from("payments").delete().eq("invoice_id", params.invoiceId);
+        const receiptNum =
+          linkedPayments?.[0]?.receipt_number ||
+          `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+        await supabase.from("payments").insert({
+          id: crypto.randomUUID(),
+          customer_id: rawInv.customer_id,
+          invoice_id: params.invoiceId,
+          amount: targetPaid,
+          payment_method: params.paymentMethod || linkedPayments?.[0]?.payment_method || "upi",
+          transaction_id: linkedPayments?.[0]?.transaction_id || `EDIT-${Date.now()}`,
+          status: "completed",
+          payment_date: linkedPayments?.[0]?.payment_date || now,
+          receipt_number: receiptNum,
+          notes: `Adjusted payment on invoice ${rawInv.invoice_number}`,
+          recorded_by: null,
+          created_at: now,
+        });
+      }
+    }
+  } else {
+    const store = loadLocalStore();
+    const idx = store.invoices.findIndex((i) => i.id === params.invoiceId);
+    if (idx >= 0) {
+      store.invoices[idx] = {
+        ...store.invoices[idx],
+        total_amount: computedTotal,
+        paid_amount: targetPaid,
+        balance_due: finalBalance,
+        status: finalStatus as any,
+        due_date: nextDueDate,
+        notes: finalNotes,
+        created_at: nextCreatedAt,
+        updated_at: now,
+        ...(nextItems ? { items: nextItems } : {}),
+      };
+
+      const linked = store.payments.filter((p) => p.invoice_id === params.invoiceId);
+      const existingSum = linked.reduce((s, p) => s + Number(p.amount || 0), 0);
+      if (Math.abs(existingSum - targetPaid) > 0.01) {
+        if (targetPaid <= 0) {
+          store.payments = store.payments.filter((p) => p.invoice_id !== params.invoiceId);
+        } else if (existingSum < targetPaid) {
+          const diff = Math.round((targetPaid - existingSum) * 100) / 100;
+          store.payments.push({
+            id: crypto.randomUUID(),
+            customer_id: rawInv.customer_id,
+            invoice_id: params.invoiceId,
+            amount: diff,
+            payment_method: (params.paymentMethod || "upi") as any,
+            transaction_id: `EDIT-${Date.now()}`,
+            status: "completed",
+            payment_date: now,
+            receipt_number: `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+            notes: `Payment updated on invoice ${rawInv.invoice_number}`,
+            created_at: now,
+          });
+        } else {
+          store.payments = store.payments.filter((p) => p.invoice_id !== params.invoiceId);
+          store.payments.push({
+            id: crypto.randomUUID(),
+            customer_id: rawInv.customer_id,
+            invoice_id: params.invoiceId,
+            amount: targetPaid,
+            payment_method: (params.paymentMethod || linked[0]?.payment_method || "upi") as any,
+            transaction_id: linked[0]?.transaction_id || `EDIT-${Date.now()}`,
+            status: "completed",
+            payment_date: linked[0]?.payment_date || now,
+            receipt_number:
+              linked[0]?.receipt_number ||
+              `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+            notes: `Adjusted payment on invoice ${rawInv.invoice_number}`,
+            created_at: now,
+          });
+        }
+      }
+
+      saveLocalStore(store);
+    }
+  }
+
+  await logAudit({
+    actor_email: "admin",
+    action: "update_invoice",
+    record_type: "invoice",
+    record_id: params.invoiceId,
+    new_values: { total_amount: computedTotal, paid_amount: targetPaid, status: finalStatus },
+  });
+
+  return getInvoiceById(params.invoiceId);
+}
+
+export async function deleteInvoiceById(invoiceId: string): Promise<boolean> {
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    // Delete any payments strictly tied to this invoice so reports and ledger stay clean
+    await supabase.from("payments").delete().eq("invoice_id", invoiceId);
+    await supabase.from("invoice_items").delete().eq("invoice_id", invoiceId);
+    const { error } = await supabase.from("invoices").delete().eq("id", invoiceId);
+    if (error) {
+      throw new Error(`Failed to delete invoice: ${error.message}`);
+    }
+    return true;
+  }
+
+  const store = loadLocalStore();
+  const prevLen = store.invoices.length;
+  store.invoices = store.invoices.filter((i) => i.id !== invoiceId);
+  store.payments = store.payments.filter((p) => p.invoice_id !== invoiceId);
+  saveLocalStore(store);
+  return store.invoices.length < prevLen;
 }
 
 // ----------------------------------------------------------------------
