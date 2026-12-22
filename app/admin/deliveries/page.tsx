@@ -444,8 +444,13 @@ export default function DeliveriesPage() {
                               {formatDate(row.delivery_date)}
                             </td>
                             <td className="py-3 px-4">
-                              <div className="font-bold text-stone-900">
-                                {row.customer?.name}{" "}
+                              <div className="font-bold text-stone-900 flex flex-wrap items-center gap-1.5">
+                                <span>{row.customer?.name}</span>
+                                {row.customer?.customer_type === "corporate" && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase">
+                                    Corporate
+                                  </span>
+                                )}
                                 <span className="text-[10px] font-mono text-stone-400 font-normal">
                                   ({row.customer?.customer_number})
                                 </span>

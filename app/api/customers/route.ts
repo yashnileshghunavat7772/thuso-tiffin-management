@@ -6,8 +6,9 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const status = searchParams.get("status") || "all";
     const query = searchParams.get("q") || "";
+    const type = searchParams.get("type") || "all";
 
-    const customers = await getCustomers({ status, query });
+    const customers = await getCustomers({ status, query, type });
     return NextResponse.json(customers);
   } catch (error: any) {
     console.error("GET /api/customers error:", error);

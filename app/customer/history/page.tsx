@@ -48,6 +48,10 @@ export default function CustomerHistoryPage() {
   const visibleDays = useMemo(() => {
     const days = Array.isArray(calendarData?.days) ? calendarData.days : [];
     const sub = calendarData?.subscription;
+    const cust = calendarData?.customer;
+    const isCorp = cust?.customer_type === "corporate";
+    const defLunch = Math.max(1, Number(cust?.default_lunch_qty) || 1);
+    const defDinner = Math.max(1, Number(cust?.default_dinner_qty) || 1);
     const isBillable = (s?: string) => s === "delivered" || s === "ordered" || s === "extra";
 
     return [...days]
@@ -62,15 +66,31 @@ export default function CustomerHistoryPage() {
         let dailySum = 0;
         if ((filterMeal === "all" || filterMeal === "lunch") && day.lunch && isBillable(day.lunch.status)) {
           const qty = Math.max(1, Number(day.lunch.quantity) || 1);
-          const regPrice = Number(day.lunch.price ?? sub?.lunch_rate ?? 60);
+          const regPrice = Number(sub?.lunch_rate ?? day.lunch.price ?? 60);
           const extraRate = Number(sub?.extra_meal_rate ?? regPrice);
-          dailySum += qty > 1 ? regPrice + (qty - 1) * extraRate : regPrice;
+          if (isCorp) {
+            if (day.lunch.status === "extra" && qty > defLunch) {
+              dailySum += defLunch * regPrice + (qty - defLunch) * extraRate;
+            } else {
+              dailySum += qty * Number(day.lunch.price ?? regPrice);
+            }
+          } else {
+            dailySum += qty > 1 ? regPrice + (qty - 1) * extraRate : regPrice;
+          }
         }
         if ((filterMeal === "all" || filterMeal === "dinner") && day.dinner && isBillable(day.dinner.status)) {
           const qty = Math.max(1, Number(day.dinner.quantity) || 1);
-          const regPrice = Number(day.dinner.price ?? sub?.dinner_rate ?? 60);
+          const regPrice = Number(sub?.dinner_rate ?? day.dinner.price ?? 60);
           const extraRate = Number(sub?.extra_meal_rate ?? regPrice);
-          dailySum += qty > 1 ? regPrice + (qty - 1) * extraRate : regPrice;
+          if (isCorp) {
+            if (day.dinner.status === "extra" && qty > defDinner) {
+              dailySum += defDinner * regPrice + (qty - defDinner) * extraRate;
+            } else {
+              dailySum += qty * Number(day.dinner.price ?? regPrice);
+            }
+          } else {
+            dailySum += qty > 1 ? regPrice + (qty - 1) * extraRate : regPrice;
+          }
         }
         return { ...day, dailySum };
       });

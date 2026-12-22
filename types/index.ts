@@ -18,6 +18,8 @@ export type BillingType = "fixed_monthly" | "per_tiffin" | "hybrid";
 
 export type CustomerStatus = "active" | "paused" | "inactive";
 
+export type CustomerType = "individual" | "corporate";
+
 export type SubscriptionStatus = "active" | "paused" | "inactive" | "completed";
 
 export type InvoiceStatus =
@@ -55,6 +57,10 @@ export interface Customer {
   email?: string;
   address: string;
   company?: string;
+  customer_type?: CustomerType;
+  contact_person?: string;
+  default_lunch_qty?: number;
+  default_dinner_qty?: number;
   delivery_notes?: string;
   status: CustomerStatus;
   join_date: string; // YYYY-MM-DD

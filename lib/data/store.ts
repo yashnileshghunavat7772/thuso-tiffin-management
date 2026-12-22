@@ -4,6 +4,7 @@ import os from "os";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase";
 import {
   Customer,
+  CustomerType,
   Subscription,
   DeliveryRecord,
   Invoice,
@@ -249,15 +250,116 @@ export async function updateBusinessSettings(
 // ----------------------------------------------------------------------
 // CUSTOMERS
 // ----------------------------------------------------------------------
+interface CorporateMeta {
+  type: CustomerType;
+  contact_person?: string;
+  lunch_qty?: number;
+  dinner_qty?: number;
+}
+
+const CORP_MARKER_RE = /<!--CORP:([\s\S]*?)-->/;
+const PWD_MARKER_RE = /<!--PWD:([\s\S]*?)-->/;
+
+function parseCorporateMeta(rawNotes?: string | null): CorporateMeta | null {
+  if (!rawNotes || !rawNotes.includes("<!--CORP:")) return null;
+  const match = rawNotes.match(CORP_MARKER_RE);
+  if (!match?.[1]) return null;
+  try {
+    const parsed = JSON.parse(match[1]);
+    if (parsed && (parsed.type === "corporate" || parsed.type === "individual")) {
+      return {
+        type: parsed.type,
+        contact_person: parsed.contact_person ? String(parsed.contact_person).trim() : undefined,
+        lunch_qty:
+          parsed.lunch_qty !== undefined
+            ? Math.max(0, Math.round(Number(parsed.lunch_qty) || 0))
+            : undefined,
+        dinner_qty:
+          parsed.dinner_qty !== undefined
+            ? Math.max(0, Math.round(Number(parsed.dinner_qty) || 0))
+            : undefined,
+      };
+    }
+  } catch {}
+  return null;
+}
+
+function buildStoredNotes(params: {
+  cleanNotes?: string | null;
+  existingRawNotes?: string | null;
+  password?: string | null;
+  corporateMeta?: CorporateMeta | null;
+}): string | null {
+  const base = String(params.cleanNotes ?? "")
+    .replace(PWD_MARKER_RE, "")
+    .replace(CORP_MARKER_RE, "")
+    .trim();
+
+  const existingPwdMatch = params.existingRawNotes?.match(PWD_MARKER_RE);
+  const pwd =
+    params.password && String(params.password).trim()
+      ? String(params.password).trim()
+      : existingPwdMatch?.[1]?.trim() || "";
+
+  const existingCorp = parseCorporateMeta(params.existingRawNotes);
+  const corp = params.corporateMeta !== undefined ? params.corporateMeta : existingCorp;
+
+  const parts: string[] = [];
+  if (base) parts.push(base);
+  if (corp && corp.type === "corporate") {
+    const payload: CorporateMeta = {
+      type: "corporate",
+      contact_person: corp.contact_person || undefined,
+      lunch_qty: Math.max(0, Math.round(Number(corp.lunch_qty ?? 0) || 0)),
+      dinner_qty: Math.max(0, Math.round(Number(corp.dinner_qty ?? 0) || 0)),
+    };
+    parts.push(`<!--CORP:${JSON.stringify(payload)}-->`);
+  }
+  if (pwd) parts.push(`<!--PWD:${pwd}-->`);
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+function isCorporateCustomer(customer?: Partial<Customer> | null): boolean {
+  return customer?.customer_type === "corporate";
+}
+
+function getCorporateDefaultQty(
+  customer: Partial<Customer> | null | undefined,
+  mealType: MealType
+): number {
+  if (!isCorporateCustomer(customer)) return 1;
+  const raw = mealType === "lunch" ? customer?.default_lunch_qty : customer?.default_dinner_qty;
+  const parsed = Math.round(Number(raw) || 0);
+  return parsed > 0 ? parsed : 1;
+}
+
 function formatCustomerRecord(c: any): Customer {
   if (!c) return c;
+  const corp = parseCorporateMeta(c.delivery_notes);
   let cleanNotes = c.delivery_notes || "";
-  if (c.delivery_notes && c.delivery_notes.includes("<!--PWD:")) {
-    cleanNotes = c.delivery_notes.replace(/<!--PWD:.*?-->/g, "").trim();
+  if (cleanNotes) {
+    cleanNotes = cleanNotes
+      .replace(PWD_MARKER_RE, "")
+      .replace(CORP_MARKER_RE, "")
+      .trim();
   }
+  const customerType: CustomerType =
+    corp?.type === "corporate" || c.customer_type === "corporate"
+      ? "corporate"
+      : "individual";
   const { password: _omitted, ...safeCustomer } = c;
   return {
     ...safeCustomer,
+    customer_type: customerType,
+    contact_person: corp?.contact_person ?? c.contact_person ?? undefined,
+    default_lunch_qty:
+      customerType === "corporate"
+        ? corp?.lunch_qty ?? (c.default_lunch_qty !== undefined ? Math.max(0, Math.round(Number(c.default_lunch_qty) || 0)) : 1)
+        : 1,
+    default_dinner_qty:
+      customerType === "corporate"
+        ? corp?.dinner_qty ?? (c.default_dinner_qty !== undefined ? Math.max(0, Math.round(Number(c.default_dinner_qty) || 0)) : 1)
+        : 1,
     delivery_notes: cleanNotes,
   } as Customer;
 }
@@ -265,6 +367,7 @@ function formatCustomerRecord(c: any): Customer {
 export async function getCustomers(filter?: {
   status?: string;
   query?: string;
+  type?: string;
 }): Promise<Customer[]> {
   const supabase = getActiveSupabase();
   if (supabase) {
@@ -285,6 +388,9 @@ export async function getCustomers(filter?: {
           c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
       )
       .map(formatCustomerRecord);
+    if (filter?.type && filter.type !== "all") {
+      list = list.filter((c) => (c.customer_type || "individual") === filter.type);
+    }
     if (filter?.query && filter.query.trim()) {
       const queryStr = filter.query.toLowerCase().trim();
       list = list.filter(
@@ -293,18 +399,24 @@ export async function getCustomers(filter?: {
           c.phone?.toLowerCase().includes(queryStr) ||
           c.customer_number?.toLowerCase().includes(queryStr) ||
           (c.email && c.email.toLowerCase().includes(queryStr)) ||
-          (c.company && c.company.toLowerCase().includes(queryStr))
+          (c.company && c.company.toLowerCase().includes(queryStr)) ||
+          (c.contact_person && c.contact_person.toLowerCase().includes(queryStr))
       );
     }
     return list;
   }
 
   const store = loadLocalStore();
-  let list = store.customers.filter(
-    (c) => c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
-  );
+  let list = store.customers
+    .filter(
+      (c) => c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+    )
+    .map(formatCustomerRecord);
   if (filter?.status && filter.status !== "all") {
     list = list.filter((c) => c.status === filter.status);
+  }
+  if (filter?.type && filter.type !== "all") {
+    list = list.filter((c) => (c.customer_type || "individual") === filter.type);
   }
   if (filter?.query && filter.query.trim()) {
     const q = filter.query.toLowerCase().trim();
@@ -312,7 +424,10 @@ export async function getCustomers(filter?: {
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
-        c.customer_number.toLowerCase().includes(q)
+        c.customer_number.toLowerCase().includes(q) ||
+        (c.email && c.email.toLowerCase().includes(q)) ||
+        (c.company && c.company.toLowerCase().includes(q)) ||
+        (c.contact_person && c.contact_person.toLowerCase().includes(q))
     );
   }
   return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -335,7 +450,8 @@ export async function getCustomerById(id: string): Promise<Customer | null> {
   }
 
   const store = loadLocalStore();
-  return store.customers.find((c) => c.id === id) || null;
+  const found = store.customers.find((c) => c.id === id);
+  return found ? formatCustomerRecord(found) : null;
 }
 
 export async function createCustomer(data: {
@@ -344,6 +460,10 @@ export async function createCustomer(data: {
   email?: string;
   address: string;
   company?: string;
+  customer_type?: CustomerType;
+  contact_person?: string;
+  default_lunch_qty?: number;
+  default_dinner_qty?: number;
   delivery_notes?: string;
   plan_name?: string;
   meals?: "lunch" | "dinner" | "both";
@@ -356,6 +476,35 @@ export async function createCustomer(data: {
   const todayStr = getTodayDateIST();
   const customerId = crypto.randomUUID();
   const subscriptionId = crypto.randomUUID();
+
+  const isCorporate = data.customer_type === "corporate";
+  const meals = data.meals || "both";
+  const defaultLunchQty = isCorporate
+    ? meals === "dinner"
+      ? 0
+      : Math.max(1, Math.round(Number(data.default_lunch_qty ?? 1) || 1))
+    : 1;
+  const defaultDinnerQty = isCorporate
+    ? meals === "lunch"
+      ? 0
+      : Math.max(1, Math.round(Number(data.default_dinner_qty ?? 1) || 1))
+    : 1;
+  const corporateMeta: CorporateMeta | null = isCorporate
+    ? {
+        type: "corporate",
+        contact_person: data.contact_person?.trim() || undefined,
+        lunch_qty: defaultLunchQty,
+        dinner_qty: defaultDinnerQty,
+      }
+    : null;
+  const storedNotes = buildStoredNotes({
+    cleanNotes: data.delivery_notes,
+    password: (data as any).password,
+    corporateMeta,
+  });
+  const companyValue = isCorporate
+    ? data.company?.trim() || data.name.trim()
+    : data.company?.trim() || "";
 
   const supabase = getActiveSupabase();
   if (supabase) {
@@ -380,21 +529,15 @@ export async function createCustomer(data: {
     const nextNum = maxNumber + 1;
     const custNumber = `THU-${nextNum.toString().padStart(3, "0")}`;
 
-    let notes = data.delivery_notes || "";
-    if ((data as any).password) {
-      const p = String((data as any).password).trim();
-      notes = notes ? `${notes} <!--PWD:${p}-->` : `<!--PWD:${p}-->`;
-    }
-
     const customerRow = {
       id: customerId,
       customer_number: custNumber,
-      name: data.name,
-      phone: data.phone,
+      name: data.name.trim(),
+      phone: data.phone.trim(),
       email: data.email || null,
-      address: data.address,
-      company: data.company || null,
-      delivery_notes: notes || null,
+      address: data.address.trim(),
+      company: companyValue || null,
+      delivery_notes: storedNotes,
       status: "active",
       join_date: todayStr,
       created_at: now,
@@ -411,9 +554,11 @@ export async function createCustomer(data: {
     const subscriptionRow = {
       id: subscriptionId,
       customer_id: customerId,
-      plan_name: data.plan_name || "Standard Meal Plan",
-      meals: data.meals || "both",
-      schedule: data.schedule || "daily",
+      plan_name:
+        data.plan_name ||
+        (isCorporate ? "Corporate Employee Meal Plan" : "Standard Meal Plan"),
+      meals,
+      schedule: data.schedule || (isCorporate ? "weekdays" : "daily"),
       billing_type: "per_tiffin",
       monthly_rate: 0,
       lunch_rate: data.lunch_rate ?? settings.default_lunch_rate,
@@ -421,7 +566,9 @@ export async function createCustomer(data: {
       extra_meal_rate: data.extra_meal_rate ?? settings.default_extra_rate,
       start_date: todayStr,
       status: "active",
-      notes: "Auto-created subscription on registration",
+      notes: isCorporate
+        ? `Corporate employee plan (${defaultLunchQty} lunch / ${defaultDinnerQty} dinner)`
+        : "Auto-created subscription on registration",
       created_at: now,
       updated_at: now,
     };
@@ -460,12 +607,16 @@ export async function createCustomer(data: {
   const customer: Customer = {
     id: customerId,
     customer_number: custNumber,
-    name: data.name,
-    phone: data.phone,
+    name: data.name.trim(),
+    phone: data.phone.trim(),
     email: data.email || "",
-    address: data.address,
-    company: data.company || "",
-    delivery_notes: data.delivery_notes || "",
+    address: data.address.trim(),
+    company: companyValue,
+    customer_type: isCorporate ? "corporate" : "individual",
+    contact_person: isCorporate ? data.contact_person?.trim() || undefined : undefined,
+    default_lunch_qty: defaultLunchQty,
+    default_dinner_qty: defaultDinnerQty,
+    delivery_notes: storedNotes || "",
     status: "active",
     join_date: todayStr,
     created_at: now,
@@ -476,9 +627,11 @@ export async function createCustomer(data: {
   const subscription: Subscription = {
     id: subscriptionId,
     customer_id: customerId,
-    plan_name: data.plan_name || "Standard Meal Plan",
-    meals: data.meals || "both",
-    schedule: data.schedule || "daily",
+    plan_name:
+      data.plan_name ||
+      (isCorporate ? "Corporate Employee Meal Plan" : "Standard Meal Plan"),
+    meals,
+    schedule: data.schedule || (isCorporate ? "weekdays" : "daily"),
     billing_type: "per_tiffin",
     monthly_rate: 0,
     lunch_rate: data.lunch_rate ?? settings.default_lunch_rate,
@@ -486,7 +639,9 @@ export async function createCustomer(data: {
     extra_meal_rate: data.extra_meal_rate ?? settings.default_extra_rate,
     start_date: todayStr,
     status: "active",
-    notes: "Auto-created subscription on registration",
+    notes: isCorporate
+      ? `Corporate employee plan (${defaultLunchQty} lunch / ${defaultDinnerQty} dinner)`
+      : "Auto-created subscription on registration",
     created_at: now,
     updated_at: now,
   };
@@ -495,24 +650,64 @@ export async function createCustomer(data: {
   store.subscriptions.push(subscription);
   saveLocalStore(store);
 
-  return { customer, subscription };
+  return { customer: formatCustomerRecord(customer), subscription };
 }
 
 export async function updateCustomer(
   id: string,
   updates: Partial<Customer>
 ): Promise<Customer | null> {
+  const hasCorporateUpdate =
+    updates.customer_type !== undefined ||
+    updates.contact_person !== undefined ||
+    updates.default_lunch_qty !== undefined ||
+    updates.default_dinner_qty !== undefined;
+
   const supabase = getActiveSupabase();
   if (supabase) {
-    // 1. Fetch current customer so we preserve or update delivery_notes safely
-    const current = await getCustomerById(id);
-    let targetNotes = updates.delivery_notes !== undefined ? updates.delivery_notes : current?.delivery_notes || "";
+    // Fetch raw record so we never accidentally strip <!--PWD:...--> or <!--CORP:...-->
+    const { data: rawCurrent } = await supabase
+      .from("customers")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
 
-    if ((updates as any).password && String((updates as any).password).trim()) {
-      const cleanNotes = (targetNotes || "").replace(/<!--PWD:.*?-->/g, "").trim();
-      const p = String((updates as any).password).trim();
-      targetNotes = cleanNotes ? `${cleanNotes} <!--PWD:${p}-->` : `<!--PWD:${p}-->`;
-    }
+    const existingRawNotes = rawCurrent?.delivery_notes || "";
+    const existingCorp = parseCorporateMeta(existingRawNotes);
+    const nextType: CustomerType =
+      updates.customer_type ?? existingCorp?.type ?? "individual";
+    const nextCorpMeta: CorporateMeta | null =
+      nextType === "corporate"
+        ? {
+            type: "corporate",
+            contact_person:
+              updates.contact_person !== undefined
+                ? updates.contact_person?.trim() || undefined
+                : existingCorp?.contact_person,
+            lunch_qty:
+              updates.default_lunch_qty !== undefined
+                ? Math.max(0, Math.round(Number(updates.default_lunch_qty) || 0))
+                : existingCorp?.lunch_qty ?? 1,
+            dinner_qty:
+              updates.default_dinner_qty !== undefined
+                ? Math.max(0, Math.round(Number(updates.default_dinner_qty) || 0))
+                : existingCorp?.dinner_qty ?? 1,
+          }
+        : hasCorporateUpdate
+        ? { type: "individual" }
+        : existingCorp;
+
+    const cleanNotes =
+      updates.delivery_notes !== undefined
+        ? updates.delivery_notes
+        : existingRawNotes;
+
+    const storedNotes = buildStoredNotes({
+      cleanNotes,
+      existingRawNotes,
+      password: (updates as any).password,
+      corporateMeta: nextCorpMeta,
+    });
 
     // Whitelist only valid PostgreSQL columns present in the Supabase schema
     const allowedColumns = [
@@ -527,7 +722,7 @@ export async function updateCustomer(
     ];
 
     const cleanUpdates: Record<string, any> = {
-      delivery_notes: targetNotes || null,
+      delivery_notes: storedNotes,
       updated_at: new Date().toISOString(),
     };
 
@@ -555,13 +750,57 @@ export async function updateCustomer(
   const index = store.customers.findIndex((c) => c.id === id);
   if (index === -1) return null;
 
+  const existing = store.customers[index];
+  const existingRawNotes = existing.delivery_notes || "";
+  const existingCorp = parseCorporateMeta(existingRawNotes);
+  const nextType: CustomerType =
+    updates.customer_type ??
+    existingCorp?.type ??
+    existing.customer_type ??
+    "individual";
+  const nextCorpMeta: CorporateMeta | null =
+    nextType === "corporate"
+      ? {
+          type: "corporate",
+          contact_person:
+            updates.contact_person !== undefined
+              ? updates.contact_person?.trim() || undefined
+              : existingCorp?.contact_person ?? existing.contact_person,
+          lunch_qty:
+            updates.default_lunch_qty !== undefined
+              ? Math.max(0, Math.round(Number(updates.default_lunch_qty) || 0))
+              : existingCorp?.lunch_qty ?? existing.default_lunch_qty ?? 1,
+          dinner_qty:
+            updates.default_dinner_qty !== undefined
+              ? Math.max(0, Math.round(Number(updates.default_dinner_qty) || 0))
+              : existingCorp?.dinner_qty ?? existing.default_dinner_qty ?? 1,
+        }
+      : hasCorporateUpdate
+      ? { type: "individual" }
+      : existingCorp;
+
+  const storedNotes = buildStoredNotes({
+    cleanNotes:
+      updates.delivery_notes !== undefined
+        ? updates.delivery_notes
+        : existingRawNotes,
+    existingRawNotes,
+    password: (updates as any).password,
+    corporateMeta: nextCorpMeta,
+  });
+
   store.customers[index] = {
-    ...store.customers[index],
+    ...existing,
     ...updates,
+    customer_type: nextType,
+    contact_person: nextType === "corporate" ? nextCorpMeta?.contact_person : undefined,
+    default_lunch_qty: nextType === "corporate" ? nextCorpMeta?.lunch_qty ?? 1 : 1,
+    default_dinner_qty: nextType === "corporate" ? nextCorpMeta?.dinner_qty ?? 1 : 1,
+    delivery_notes: storedNotes || "",
     updated_at: new Date().toISOString(),
   };
   saveLocalStore(store);
-  return store.customers[index];
+  return formatCustomerRecord(store.customers[index]);
 }
 
 export async function deleteCustomer(id: string): Promise<boolean> {
@@ -791,11 +1030,15 @@ function isBillableDeliveryStatus(status: DeliveryStatus | string): boolean {
 }
 
 /**
- * Splits a delivery record into 1 regular meal (YES) plus any additional tiffins (>1) into Extra.
+ * Splits a delivery record into regular meal(s) plus any additional extra tiffins.
+ * - Individual customers: 1 regular meal (YES) + any quantity > 1 into Extra.
+ * - Corporate company customers: ALL employee meals billed at the company's regular meal rate,
+ *   unless explicitly marked as "extra" (where meals above default daily count go into Extra).
  */
 function splitRegularAndExtraTiffins(
   record: Pick<DeliveryRecord, "status" | "meal_type" | "quantity" | "price">,
-  sub?: Partial<Subscription> | null
+  sub?: Partial<Subscription> | null,
+  customer?: Partial<Customer> | null
 ): {
   regularQty: number;
   extraQty: number;
@@ -821,6 +1064,44 @@ function splitRegularAndExtraTiffins(
       ? Number(sub?.lunch_rate ?? record.price ?? 60)
       : Number(sub?.dinner_rate ?? record.price ?? 60);
   const extraRate = Number(sub?.extra_meal_rate ?? record.price ?? 70);
+
+  if (isCorporateCustomer(customer)) {
+    if (record.status === "extra") {
+      const defaultQty = getCorporateDefaultQty(customer, record.meal_type);
+      if (qty > defaultQty) {
+        const extraQty = qty - defaultQty;
+        const regularAmount = defaultQty * regularRate;
+        const extraAmount = extraQty * extraRate;
+        return {
+          regularQty: defaultQty,
+          extraQty,
+          totalQty: qty,
+          regularAmount,
+          extraAmount,
+          totalAmount: regularAmount + extraAmount,
+        };
+      }
+      const extraAmount = qty * Number(record.price || extraRate);
+      return {
+        regularQty: 0,
+        extraQty: qty,
+        totalQty: qty,
+        regularAmount: 0,
+        extraAmount,
+        totalAmount: extraAmount,
+      };
+    }
+
+    const regularAmount = qty * Number(record.price || regularRate);
+    return {
+      regularQty: qty,
+      extraQty: 0,
+      totalQty: qty,
+      regularAmount,
+      extraAmount: 0,
+      totalAmount: regularAmount,
+    };
+  }
 
   if (record.status === "extra") {
     if (qty > 1) {
@@ -934,17 +1215,18 @@ export async function getDailyRegister(
     }
 
     const seenCustomerIds = new Set<string>();
-    for (const customer of (activeCustomers || []) as Customer[]) {
-      if (seenCustomerIds.has(customer.id)) continue;
-      seenCustomerIds.add(customer.id);
+    for (const rawCustomer of (activeCustomers || []) as Customer[]) {
+      if (seenCustomerIds.has(rawCustomer.id)) continue;
+      seenCustomerIds.add(rawCustomer.id);
 
+      const customer = formatCustomerRecord(rawCustomer);
       const sub =
         ((subs || []).find((s: any) => s.customer_id === customer.id) as Subscription) || {
           id: `sub-default-${customer.id}`,
           customer_id: customer.id,
-          plan_name: "Daily Flexible Tiffin",
+          plan_name: isCorporateCustomer(customer) ? "Corporate Employee Meal Plan" : "Daily Flexible Tiffin",
           meals: "both",
-          schedule: "daily",
+          schedule: isCorporateCustomer(customer) ? "weekdays" : "daily",
           billing_type: "per_tiffin",
           monthly_rate: 0,
           lunch_rate: 60,
@@ -959,12 +1241,14 @@ export async function getDailyRegister(
       const record = (records || []).find((r: any) => r.customer_id === customer.id);
 
       let effectiveStatus: DeliveryStatus = "pending";
-      let quantity = 1;
+      let quantity = getCorporateDefaultQty(customer, mealType);
       let price = mealType === "lunch" ? sub.lunch_rate : sub.dinner_rate;
 
       if (record) {
         effectiveStatus = fromDbDeliveryStatus(record.status);
-        quantity = isBillableDeliveryStatus(effectiveStatus) ? Number(record.quantity) || 1 : 0;
+        quantity = isBillableDeliveryStatus(effectiveStatus)
+          ? Number(record.quantity) || getCorporateDefaultQty(customer, mealType)
+          : 0;
         price = Number(record.price) || price;
       }
 
@@ -976,7 +1260,7 @@ export async function getDailyRegister(
       }
 
       rows.push({
-        customer: formatCustomerRecord(customer),
+        customer,
         subscription: sub,
         deliveryRecord: record
           ? ({ ...record, status: effectiveStatus, quantity } as DeliveryRecord)
@@ -999,14 +1283,15 @@ export async function getDailyRegister(
   const store = loadLocalStore();
   const activeCustomers = store.customers.filter((c) => c.status === "active");
 
-  for (const customer of activeCustomers) {
+  for (const rawCustomer of activeCustomers) {
+    const customer = formatCustomerRecord(rawCustomer);
     const sub =
       store.subscriptions.find((s) => s.customer_id === customer.id && s.status === "active") || {
         id: `sub-default-${customer.id}`,
         customer_id: customer.id,
-        plan_name: "Daily Flexible Tiffin",
+        plan_name: isCorporateCustomer(customer) ? "Corporate Employee Meal Plan" : "Daily Flexible Tiffin",
         meals: "both",
-        schedule: "daily",
+        schedule: isCorporateCustomer(customer) ? "weekdays" : "daily",
         billing_type: "per_tiffin",
         monthly_rate: 0,
         lunch_rate: 60,
@@ -1026,13 +1311,15 @@ export async function getDailyRegister(
     );
 
     let effectiveStatus: DeliveryStatus = "pending";
-    let quantity = 1;
+    let quantity = getCorporateDefaultQty(customer, mealType);
     let price = mealType === "lunch" ? sub.lunch_rate : sub.dinner_rate;
 
     if (record) {
       effectiveStatus = record.status;
-      quantity = record.quantity;
-      price = record.price;
+      quantity = isBillableDeliveryStatus(effectiveStatus)
+        ? Number(record.quantity) || getCorporateDefaultQty(customer, mealType)
+        : 0;
+      price = Number(record.price) || price;
     }
 
     counts[effectiveStatus] = (counts[effectiveStatus] || 0) + 1;
@@ -1626,7 +1913,7 @@ export async function getCustomerCalendar(
       cancelledCount += 1;
       continue;
     }
-    const split = splitRegularAndExtraTiffins(r, sub);
+    const split = splitRegularAndExtraTiffins(r, sub, customer);
     if (r.meal_type === "lunch") {
       lunchDelivered += split.totalQty;
     } else if (r.meal_type === "dinner") {
@@ -1797,7 +2084,7 @@ export async function getCustomerLifetimeSummary(
       continue;
     }
 
-    const split = splitRegularAndExtraTiffins(r, sub);
+    const split = splitRegularAndExtraTiffins(r, sub, customer);
     if (split.totalQty <= 0) continue;
 
     totalTiffins += split.totalQty;
@@ -2317,7 +2604,7 @@ export async function generateInvoice(params: {
       totalAmount += fixedRate;
 
       const extraCount = records.reduce(
-        (sum, r) => sum + splitRegularAndExtraTiffins(r, sub).extraQty,
+        (sum, r) => sum + splitRegularAndExtraTiffins(r, sub, customer).extraQty,
         0
       );
       if (extraCount > 0) {
@@ -2344,7 +2631,7 @@ export async function generateInvoice(params: {
       let extraTotal = 0;
 
       for (const r of records) {
-        const split = splitRegularAndExtraTiffins(r, sub);
+        const split = splitRegularAndExtraTiffins(r, sub, customer);
         if (r.meal_type === "lunch") {
           lunchQty += split.regularQty;
           lunchTotal += split.regularAmount;
@@ -2356,12 +2643,16 @@ export async function generateInvoice(params: {
         extraTotal += split.extraAmount;
       }
 
+      const isCorp = isCorporateCustomer(customer);
+
       if (lunchQty > 0) {
         const rate = sub?.lunch_rate || 60;
         items.push({
           id: crypto.randomUUID(),
           invoice_id: invoiceId,
-          description: "Monthly Tiffin – Veg Thali (Lunch)",
+          description: isCorp
+            ? "Monthly Tiffin – Corporate Employee Meals (Lunch)"
+            : "Monthly Tiffin – Veg Thali (Lunch)",
           quantity: lunchQty,
           unit_price: rate,
           amount: lunchTotal,
@@ -2376,7 +2667,9 @@ export async function generateInvoice(params: {
         items.push({
           id: crypto.randomUUID(),
           invoice_id: invoiceId,
-          description: "Monthly Tiffin – Dinner (Veg)",
+          description: isCorp
+            ? "Monthly Tiffin – Corporate Employee Meals (Dinner)"
+            : "Monthly Tiffin – Dinner (Veg)",
           quantity: dinnerQty,
           unit_price: rate,
           amount: dinnerTotal,
@@ -2391,7 +2684,9 @@ export async function generateInvoice(params: {
         items.push({
           id: crypto.randomUUID(),
           invoice_id: invoiceId,
-          description: "Extra Roti / Chapati / Add-on Meals",
+          description: isCorp
+            ? "Extra Guest Tiffins (Corporate)"
+            : "Extra Roti / Chapati / Add-on Meals",
           quantity: extraQty,
           unit_price: rate,
           amount: extraTotal,
@@ -3387,19 +3682,17 @@ export async function getAdminDashboardStats() {
       ...r,
       status: fromDbDeliveryStatus(r.status),
     }));
-    const lunchDelivered = deliveries.filter(
-      (r: any) =>
-        r.meal_type === "lunch" && isBillableDeliveryStatus(r.status)
-    ).length;
+    const lunchDelivered = deliveries
+      .filter((r: any) => r.meal_type === "lunch" && isBillableDeliveryStatus(r.status))
+      .reduce((sum: number, r: any) => sum + Math.max(1, Number(r.quantity) || 1), 0);
     const lunchPending = deliveries.filter(
       (r: any) =>
         r.meal_type === "lunch" && r.status === "pending"
     ).length;
 
-    const dinnerDelivered = deliveries.filter(
-      (r: any) =>
-        r.meal_type === "dinner" && isBillableDeliveryStatus(r.status)
-    ).length;
+    const dinnerDelivered = deliveries
+      .filter((r: any) => r.meal_type === "dinner" && isBillableDeliveryStatus(r.status))
+      .reduce((sum: number, r: any) => sum + Math.max(1, Number(r.quantity) || 1), 0);
     const dinnerPending = deliveries.filter(
       (r: any) =>
         r.meal_type === "dinner" && r.status === "pending"
@@ -3451,16 +3744,20 @@ export async function getAdminDashboardStats() {
   ).length;
 
   const todayDeliveries = store.deliveryRecords.filter((r) => r.delivery_date === todayStr);
-  const lunchDelivered = todayDeliveries.filter(
-    (r) => r.meal_type === "lunch" && (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
-  ).length;
+  const lunchDelivered = todayDeliveries
+    .filter(
+      (r) => r.meal_type === "lunch" && (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
+    )
+    .reduce((sum, r) => sum + Math.max(1, Number(r.quantity) || 1), 0);
   const lunchPending = todayDeliveries.filter(
     (r) => r.meal_type === "lunch" && (r.status === "pending" || r.status === "scheduled")
   ).length;
 
-  const dinnerDelivered = todayDeliveries.filter(
-    (r) => r.meal_type === "dinner" && (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
-  ).length;
+  const dinnerDelivered = todayDeliveries
+    .filter(
+      (r) => r.meal_type === "dinner" && (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
+    )
+    .reduce((sum, r) => sum + Math.max(1, Number(r.quantity) || 1), 0);
   const dinnerPending = todayDeliveries.filter(
     (r) => r.meal_type === "dinner" && (r.status === "pending" || r.status === "scheduled")
   ).length;
@@ -3655,7 +3952,7 @@ export async function getMonthlyBusinessReport(targetMonth?: string) {
     let liveTiffinValue = 0;
 
     for (const r of mDeliveries) {
-      const split = splitRegularAndExtraTiffins(r, subByCust.get(r.customer_id));
+      const split = splitRegularAndExtraTiffins(r, subByCust.get(r.customer_id), custMap.get(r.customer_id));
       if (split.totalQty <= 0) continue;
       if (r.meal_type === "lunch") lunchTiffins += split.totalQty;
       else if (r.meal_type === "dinner") dinnerTiffins += split.totalQty;
@@ -3817,7 +4114,7 @@ export async function getMonthlyBusinessReport(targetMonth?: string) {
       continue;
     }
 
-    const split = splitRegularAndExtraTiffins(r, sub);
+    const split = splitRegularAndExtraTiffins(r, sub, cust);
     if (split.totalQty <= 0) continue;
 
     const cStat = ensureCustStat(r.customer_id);

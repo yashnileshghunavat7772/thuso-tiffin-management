@@ -9,6 +9,9 @@ export interface SubscriptionRowItem {
   customerId: string;
   customerNumber: string;
   customerName: string;
+  customerType?: "individual" | "corporate";
+  defaultLunchQty?: number;
+  defaultDinnerQty?: number;
   phone: string;
   planName: string;
   billingType?: string;
@@ -129,9 +132,16 @@ export default function SubscriptionsTableClient({
                 filtered.map((r) => (
                   <tr key={r.customerId} className="hover:bg-stone-50/60">
                     <td className="py-3.5 px-4 font-bold text-stone-900">
-                      <Link href={`/admin/customers/${r.customerId}`} className="hover:text-thuso-600">
-                        {r.customerName}
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link href={`/admin/customers/${r.customerId}`} className="hover:text-thuso-600">
+                          {r.customerName}
+                        </Link>
+                        {r.customerType === "corporate" && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase">
+                            Corp ({r.defaultLunchQty ?? 0}L / {r.defaultDinnerQty ?? 0}D)
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-stone-400 font-normal">
                         {r.customerNumber}
                       </div>

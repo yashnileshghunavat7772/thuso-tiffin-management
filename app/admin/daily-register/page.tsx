@@ -23,6 +23,7 @@ import {
   Minus,
   Plus,
   ExternalLink,
+  Building2,
 } from "lucide-react";
 import { MealType, DeliveryStatus, DailyRegisterRow } from "@/types";
 import {
@@ -49,6 +50,7 @@ export default function DailyRegisterPage() {
   const [selectedMeal, setSelectedMeal] = useState<MealType>("lunch");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | "individual" | "corporate">("all");
   const [activeTabMode, setActiveTabMode] = useState<"poll" | "delivery">("poll");
 
   const [registerData, setRegisterData] = useState<{
@@ -132,7 +134,20 @@ export default function DailyRegisterPage() {
   );
   const dirtyCount = dirtyList.length;
 
-  // Stage a local preference mark (YES = 1 tiffin; >1 tiffin automatically goes into Extra)
+  // Helper to get corporate default employee meal count for selected meal
+  const getDefaultQty = (row: DailyRegisterRow) => {
+    if (row.customer.customer_type !== "corporate") return 1;
+    const raw =
+      selectedMeal === "lunch"
+        ? row.customer.default_lunch_qty
+        : row.customer.default_dinner_qty;
+    const parsed = Math.round(Number(raw) || 0);
+    return parsed > 0 ? parsed : 1;
+  };
+
+  // Stage a local preference mark
+  // - Individual: YES = 1 tiffin; >1 automatically moves into Extra
+  // - Corporate: YES = default employee headcount; adjusting employee count keeps it at corporate meal rate unless explicitly marked Extra
   const handleStageMark = (
     customerId: string,
     newStatus: DeliveryStatus,
@@ -143,6 +158,8 @@ export default function DailyRegisterPage() {
       (r) => r.customer.id === customerId
     );
     const currentMerged = mergedRows.find((r) => r.customer.id === customerId);
+    const isCorp = existingRow?.customer.customer_type === "corporate";
+    const corpDefaultQty = existingRow ? getDefaultQty(existingRow) : 1;
 
     const isInactive =
       newStatus === "no_meal" ||
@@ -153,12 +170,17 @@ export default function DailyRegisterPage() {
     const nextQty = isInactive
       ? 0
       : quantity !== undefined
-      ? Math.max(1, quantity)
-      : Math.max(1, currentMerged?.quantity || 1);
+      ? Math.max(1, Math.round(quantity))
+      : Math.max(1, currentMerged?.quantity || corpDefaultQty);
 
-    // Clicking YES gives 1 tiffin; taking more than 1 (>1) moves into Extra
     const finalStatus: DeliveryStatus = isInactive
       ? newStatus
+      : isCorp
+      ? newStatus === "extra" && nextQty > corpDefaultQty
+        ? "extra"
+        : newStatus === "extra"
+        ? "ordered"
+        : newStatus
       : nextQty > 1
       ? "extra"
       : newStatus === "extra"
@@ -176,23 +198,36 @@ export default function DailyRegisterPage() {
       ) {
         delete next[customerId];
       } else {
+        const autoNote = isCorp
+          ? finalStatus === "ordered"
+            ? `Corporate order (YES - ${nextQty} employee tiffins)`
+            : finalStatus === "delivered"
+            ? `Corporate delivered (${nextQty} employee tiffins)`
+            : finalStatus === "no_meal"
+            ? "Corporate opted out (NO)"
+            : finalStatus === "extra"
+            ? `Corporate: ${corpDefaultQty} Regular + ${Math.max(1, nextQty - corpDefaultQty)} Extra (${nextQty} tiffins)`
+            : finalStatus === "cancelled"
+            ? "Cancelled"
+            : finalStatus === "pending"
+            ? "Reset to pending"
+            : currentMerged?.deliveryRecord?.notes
+          : finalStatus === "ordered"
+          ? "Order placed (YES - 1 tiffin)"
+          : finalStatus === "no_meal"
+          ? "Opted out (NO)"
+          : finalStatus === "extra"
+          ? `1 Regular + ${Math.max(1, nextQty - 1)} Extra (${nextQty} tiffins)`
+          : finalStatus === "cancelled"
+          ? "Cancelled"
+          : finalStatus === "pending"
+          ? "Reset to pending"
+          : currentMerged?.deliveryRecord?.notes;
+
         next[customerId] = {
           status: finalStatus,
           quantity: nextQty,
-          notes:
-            notes !== undefined
-              ? notes
-              : finalStatus === "ordered"
-              ? "Order placed (YES - 1 tiffin)"
-              : finalStatus === "no_meal"
-              ? "Opted out (NO)"
-              : finalStatus === "extra"
-              ? `1 Regular + ${Math.max(1, nextQty - 1)} Extra (${nextQty} tiffins)`
-              : finalStatus === "cancelled"
-              ? "Cancelled"
-              : finalStatus === "pending"
-              ? "Reset to pending"
-              : currentMerged?.deliveryRecord?.notes,
+          notes: notes !== undefined ? notes : autoNote,
         };
       }
       return next;
@@ -363,8 +398,13 @@ export default function DailyRegisterPage() {
     const matchesSearch =
       row.customer.name.toLowerCase().includes(q) ||
       row.customer.phone.toLowerCase().includes(q) ||
-      row.customer.customer_number.toLowerCase().includes(q);
+      row.customer.customer_number.toLowerCase().includes(q) ||
+      (row.customer.company || "").toLowerCase().includes(q) ||
+      (row.customer.contact_person || "").toLowerCase().includes(q);
     if (!matchesSearch) return false;
+
+    const custType = row.customer.customer_type || "individual";
+    if (typeFilter !== "all" && custType !== typeFilter) return false;
 
     if (statusFilter === "all") return true;
     if (statusFilter === "yes") {
@@ -389,7 +429,25 @@ export default function DailyRegisterPage() {
     (r) => r.effectiveStatus === "ordered" || r.effectiveStatus === "extra"
   ).length;
   const deliveredCount = mergedRows.filter((r) => r.effectiveStatus === "delivered").length;
+  const corporateOrdersTiffins = mergedRows.reduce((sum, r) => {
+    if (
+      r.customer.customer_type === "corporate" &&
+      (r.effectiveStatus === "ordered" ||
+        r.effectiveStatus === "delivered" ||
+        r.effectiveStatus === "extra")
+    ) {
+      return sum + (r.quantity || getDefaultQty(r));
+    }
+    return sum;
+  }, 0);
   const extraCount = mergedRows.reduce((sum, r) => {
+    if (r.customer.customer_type === "corporate") {
+      if (r.effectiveStatus === "extra") {
+        const def = getDefaultQty(r);
+        return sum + Math.max(0, (r.quantity || def) - def);
+      }
+      return sum;
+    }
     if (r.effectiveStatus === "extra") {
       return sum + (r.quantity > 1 ? r.quantity - 1 : 1);
     }
@@ -404,7 +462,7 @@ export default function DailyRegisterPage() {
       r.effectiveStatus === "delivered" ||
       r.effectiveStatus === "extra"
     ) {
-      return sum + (r.quantity || 1);
+      return sum + (r.quantity || getDefaultQty(r));
     }
     return sum;
   }, 0);
@@ -493,6 +551,11 @@ export default function DailyRegisterPage() {
               <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 font-semibold text-emerald-200">
                 {deliveredCount} Delivered
               </span>
+              {corporateOrdersTiffins > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-indigo-500/30 font-semibold text-indigo-100">
+                  {corporateOrdersTiffins} Corporate Employee Tiffins
+                </span>
+              )}
               {extraCount > 0 && (
                 <span className="px-2 py-0.5 rounded-md bg-sky-500/20 font-semibold text-sky-200">
                   {extraCount} Extra
@@ -624,6 +687,16 @@ export default function DailyRegisterPage() {
           </div>
 
           <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as "all" | "individual" | "corporate")}
+            className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 cursor-pointer"
+          >
+            <option value="all">All Types</option>
+            <option value="individual">Individual</option>
+            <option value="corporate">Corporate Companies</option>
+          </select>
+
+          <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 cursor-pointer"
@@ -700,6 +773,8 @@ export default function DailyRegisterPage() {
             {/* Customer Rows */}
             {filteredRows.map((row) => {
               const statusInfo = getDeliveryStatusDetails(row.effectiveStatus);
+              const isCorp = row.customer.customer_type === "corporate";
+              const defaultQty = getDefaultQty(row);
               const isOrdered = row.effectiveStatus === "ordered";
               const isDelivered = row.effectiveStatus === "delivered";
               const isExtra = row.effectiveStatus === "extra";
@@ -708,6 +783,21 @@ export default function DailyRegisterPage() {
                 row.effectiveStatus === "not_taken";
               const isCancelled = row.effectiveStatus === "cancelled";
               const isActiveMeal = isOrdered || isDelivered || isExtra;
+              const regularRate =
+                selectedMeal === "lunch"
+                  ? Number(row.subscription?.lunch_rate ?? row.effectivePrice ?? 60)
+                  : Number(row.subscription?.dinner_rate ?? row.effectivePrice ?? 60);
+              const extraRate = Number(row.subscription?.extra_meal_rate ?? 70);
+              const activeQty = isActiveMeal ? Math.max(1, row.quantity || defaultQty) : defaultQty;
+              const corpExtraQty = isCorp && isExtra ? Math.max(0, activeQty - defaultQty) : 0;
+              const corpRegQty = isCorp && isExtra ? Math.min(activeQty, defaultQty) : activeQty;
+              const displayAmount = isCorp
+                ? isExtra && activeQty > defaultQty
+                  ? defaultQty * regularRate + corpExtraQty * extraRate
+                  : activeQty * regularRate
+                : activeQty > 1
+                ? regularRate + (activeQty - 1) * extraRate
+                : regularRate;
 
               return (
                 <div
@@ -719,7 +809,9 @@ export default function DailyRegisterPage() {
                       : isDelivered
                       ? "bg-emerald-50/40"
                       : isOrdered || isExtra
-                      ? "bg-sky-50/25"
+                      ? isCorp
+                        ? "bg-indigo-50/35"
+                        : "bg-sky-50/25"
                       : isNo || isCancelled
                       ? "bg-stone-50/60"
                       : "bg-white"
@@ -728,28 +820,40 @@ export default function DailyRegisterPage() {
                   {/* Customer Info */}
                   <div className="md:col-span-3 flex items-center justify-between md:justify-start gap-3">
                     <div>
-                      <div className="font-extrabold text-stone-900 text-sm flex items-center gap-1.5">
+                      <div className="font-extrabold text-stone-900 text-sm flex items-center flex-wrap gap-1.5">
                         <span>{row.customer.name}</span>
+                        {isCorp && (
+                          <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200 uppercase">
+                            <Building2 className="w-2.5 h-2.5" />
+                            Corporate
+                          </span>
+                        )}
                         {row.isDirty && (
                           <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 uppercase">
                             Unsaved
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-stone-400 font-medium flex items-center gap-1.5 mt-0.5 tabular-nums">
+                      <div className="text-[11px] text-stone-400 font-medium flex items-center flex-wrap gap-1.5 mt-0.5 tabular-nums">
                         <span>{row.customer.customer_number}</span>
                         <span>•</span>
-                        <span>
-                          {formatCurrency(
-                            (row.effectivePrice ?? 60) * Math.max(1, row.quantity || 1)
-                          )}
-                        </span>
-                        {row.quantity > 1 && (
-                          <span className="text-[10px] font-bold text-amber-700">
-                            (×{row.quantity})
+                        <span>{formatCurrency(displayAmount)}</span>
+                        {activeQty > 1 && (
+                          <span
+                            className={cn(
+                              "text-[10px] font-bold",
+                              isCorp ? "text-indigo-700" : "text-amber-700"
+                            )}
+                          >
+                            ({activeQty} {isCorp ? "emp." : ""} tiffins)
                           </span>
                         )}
                       </div>
+                      {isCorp && row.customer.contact_person && (
+                        <div className="text-[10px] text-indigo-700 font-medium mt-0.5">
+                          HR / Contact: {row.customer.contact_person}
+                        </div>
+                      )}
                     </div>
 
                     {/* Mobile Status Badge */}
@@ -774,9 +878,19 @@ export default function DailyRegisterPage() {
                       >
                         {statusInfo.label}
                       </span>
-                      {isExtra && (row.quantity || 1) > 1 && (
+                      {isCorp && !isExtra && (
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                          Default: {defaultQty} {selectedMeal}
+                        </span>
+                      )}
+                      {isExtra && !isCorp && (row.quantity || 1) > 1 && (
                         <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
                           1 Regular + {(row.quantity || 2) - 1} Extra
+                        </span>
+                      )}
+                      {isExtra && isCorp && corpExtraQty > 0 && (
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                          {corpRegQty} Regular + {corpExtraQty} Extra
                         </span>
                       )}
                     </div>
@@ -794,22 +908,32 @@ export default function DailyRegisterPage() {
                   <div className="md:col-span-6 flex flex-wrap items-center justify-end md:justify-center gap-1.5 mt-3 md:mt-0">
                     {activeTabMode === "poll" ? (
                       <>
-                        {/* YES (Always marks 1 regular tiffin taken) */}
+                        {/* YES (Individual: 1 tiffin; Corporate: default employee count) */}
                         <button
                           type="button"
                           onClick={() =>
-                            handleStageMark(row.customer.id, "ordered", 1)
+                            handleStageMark(row.customer.id, "ordered", defaultQty)
                           }
                           className={cn(
                             "px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-all border flex items-center gap-1",
                             isOrdered
-                              ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                              ? isCorp
+                                ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                                : "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                               : "bg-white border-stone-200 text-stone-700 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
                           )}
-                          title="Mark as YES (1 tiffin taken)"
+                          title={
+                            isCorp
+                              ? `Mark as YES (${defaultQty} employee tiffins)`
+                              : "Mark as YES (1 tiffin taken)"
+                          }
                         >
                           <Check className="w-3.5 h-3.5" />
-                          <span>YES (1 Tiffin)</span>
+                          <span>
+                            {isCorp
+                              ? `YES (${isOrdered ? activeQty : defaultQty})`
+                              : "YES (1 Tiffin)"}
+                          </span>
                         </button>
 
                         {/* NO */}
@@ -829,14 +953,20 @@ export default function DailyRegisterPage() {
                           <span>NO</span>
                         </button>
 
-                        {/* +Extra (>1 tiffin automatically goes into Extra) */}
+                        {/* +Extra */}
                         <button
                           type="button"
                           onClick={() =>
                             handleStageMark(
                               row.customer.id,
                               "extra",
-                              isExtra ? (row.quantity || 2) + 1 : 2
+                              isCorp
+                                ? isExtra
+                                  ? activeQty + 1
+                                  : defaultQty + 1
+                                : isExtra
+                                ? (row.quantity || 2) + 1
+                                : 2
                             )
                           }
                           className={cn(
@@ -845,12 +975,16 @@ export default function DailyRegisterPage() {
                               ? "bg-sky-600 text-white border-sky-600 shadow-sm"
                               : "bg-white border-stone-200 text-sky-700 hover:border-sky-500 hover:bg-sky-50"
                           )}
-                          title="Mark >1 tiffin taken (adds additional tiffins into Extra)"
+                          title={
+                            isCorp
+                              ? `Add extra guest meal above default ${defaultQty}`
+                              : "Mark >1 tiffin taken (adds additional tiffins into Extra)"
+                          }
                         >
                           <PlusCircle className="w-3.5 h-3.5" />
                           <span>
-                            {isExtra && (row.quantity || 1) > 1
-                              ? `+Extra (${(row.quantity || 2) - 1})`
+                            {isExtra && (isCorp ? corpExtraQty > 0 : (row.quantity || 1) > 1)
+                              ? `+Extra (${isCorp ? corpExtraQty : (row.quantity || 2) - 1})`
                               : "+Extra"}
                           </span>
                         </button>
@@ -864,7 +998,7 @@ export default function DailyRegisterPage() {
                             handleStageMark(
                               row.customer.id,
                               "delivered",
-                              Math.max(1, row.quantity || 1)
+                              Math.max(1, row.quantity || defaultQty)
                             )
                           }
                           className={cn(
@@ -883,7 +1017,7 @@ export default function DailyRegisterPage() {
                             handleStageMark(
                               row.customer.id,
                               "ordered",
-                              Math.max(1, row.quantity || 1)
+                              Math.max(1, row.quantity || defaultQty)
                             )
                           }
                           className={cn(
@@ -929,40 +1063,65 @@ export default function DailyRegisterPage() {
                       </>
                     )}
 
-                    {/* Quantity Stepper when active (1 = regular; >1 automatically moves to Extra) */}
+                    {/* Quantity Stepper when active (Direct editable input for corporate employee headcount) */}
                     {isActiveMeal && (
                       <div className="inline-flex items-center rounded-xl border border-stone-200 bg-white overflow-hidden">
                         <button
                           type="button"
                           onClick={() => {
-                            const nextQty = Math.max(1, (row.quantity || 1) - 1);
-                            handleStageMark(
-                              row.customer.id,
-                              nextQty === 1 && row.effectiveStatus === "extra"
+                            const nextQty = Math.max(1, (row.quantity || defaultQty) - 1);
+                            const nextStatus = isCorp
+                              ? isExtra && nextQty <= defaultQty
                                 ? "ordered"
-                                : row.effectiveStatus,
-                              nextQty
-                            );
+                                : row.effectiveStatus
+                              : nextQty === 1 && row.effectiveStatus === "extra"
+                              ? "ordered"
+                              : row.effectiveStatus;
+                            handleStageMark(row.customer.id, nextStatus, nextQty);
                           }}
                           className="px-1.5 py-1.5 text-stone-500 hover:bg-stone-100"
                           title="Decrease quantity"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <span className="px-2 text-xs font-extrabold font-mono text-stone-800">
-                          {row.quantity || 1}
-                        </span>
+                        {isCorp ? (
+                          <input
+                            type="number"
+                            min={1}
+                            value={activeQty}
+                            onChange={(e) => {
+                              const parsed = parseInt(e.target.value, 10);
+                              if (!isNaN(parsed) && parsed >= 1) {
+                                handleStageMark(
+                                  row.customer.id,
+                                  row.effectiveStatus,
+                                  parsed
+                                );
+                              }
+                            }}
+                            aria-label={`Employee tiffin count for ${row.customer.name}`}
+                            className="w-12 text-center text-xs font-extrabold font-mono text-indigo-800 focus:outline-none py-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                        ) : (
+                          <span className="px-2 text-xs font-extrabold font-mono text-stone-800">
+                            {row.quantity || 1}
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
                             handleStageMark(
                               row.customer.id,
-                              "extra",
-                              (row.quantity || 1) + 1
+                              isCorp ? row.effectiveStatus : "extra",
+                              (row.quantity || defaultQty) + 1
                             )
                           }
                           className="px-1.5 py-1.5 text-stone-500 hover:bg-stone-100"
-                          title="Add extra tiffin (>1 moves into Extra)"
+                          title={
+                            isCorp
+                              ? "Add 1 employee tiffin"
+                              : "Add extra tiffin (>1 moves into Extra)"
+                          }
                         >
                           <Plus className="w-3 h-3" />
                         </button>

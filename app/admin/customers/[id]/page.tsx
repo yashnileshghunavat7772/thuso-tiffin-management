@@ -38,8 +38,9 @@ import {
   Edit3,
   Users,
   Loader2,
+  Building2,
 } from "lucide-react";
-import { Customer, Subscription, Invoice } from "@/types";
+import { Customer, CustomerType, Subscription, Invoice } from "@/types";
 import { formatDate, formatCurrency, getTodayDateIST, getInvoiceStatusDetails, cn } from "@/lib/utils";
 import EditInvoiceModal from "@/components/EditInvoiceModal";
 import { useFeedback } from "@/components/ui/FeedbackProvider";
@@ -72,6 +73,10 @@ export default function CustomerProfilePage() {
   const [editingPlan, setEditingPlan] = useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
   const [planForm, setPlanForm] = useState({
+    customer_type: "individual" as CustomerType,
+    contact_person: "",
+    default_lunch_qty: 1,
+    default_dinner_qty: 1,
     plan_name: "Standard Meal Plan",
     meals: "both" as "lunch" | "dinner" | "both",
     schedule: "daily" as "daily" | "weekdays" | "custom",
@@ -104,8 +109,12 @@ export default function CustomerProfilePage() {
     setBreakdownFilter((prev) => (prev === filter ? null : filter));
   };
 
-  const syncPlanForm = (sub: Subscription | null) => {
+  const syncPlanForm = (sub: Subscription | null, cust: Customer | null = customer) => {
     setPlanForm({
+      customer_type: cust?.customer_type || "individual",
+      contact_person: cust?.contact_person || "",
+      default_lunch_qty: Number(cust?.default_lunch_qty ?? 1),
+      default_dinner_qty: Number(cust?.default_dinner_qty ?? 1),
       plan_name: sub?.plan_name || "Standard Meal Plan",
       meals: sub?.meals || "both",
       schedule: sub?.schedule || "daily",
@@ -131,7 +140,7 @@ export default function CustomerProfilePage() {
         setSubscription(data.subscription);
         setCalendarData(data.calendar);
         setHistorySummary(data.historySummary || null);
-        syncPlanForm(data.subscription);
+        syncPlanForm(data.subscription, data.customer);
       }
     } catch (err) {
       console.error(err);
@@ -171,18 +180,42 @@ export default function CustomerProfilePage() {
     e.preventDefault();
     setSavingPlan(true);
     try {
+      const isCorpPlan = planForm.customer_type === "corporate";
+      const {
+        customer_type,
+        contact_person,
+        default_lunch_qty,
+        default_dinner_qty,
+        ...subscriptionFields
+      } = planForm;
+
       const res = await fetch(`/api/customers/${customerId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subscription: planForm }),
+        body: JSON.stringify({
+          customer_type,
+          contact_person: isCorpPlan ? contact_person.trim() : "",
+          default_lunch_qty: isCorpPlan
+            ? subscriptionFields.meals === "dinner"
+              ? 0
+              : Math.max(1, Math.round(default_lunch_qty || 1))
+            : 1,
+          default_dinner_qty: isCorpPlan
+            ? subscriptionFields.meals === "lunch"
+              ? 0
+              : Math.max(1, Math.round(default_dinner_qty || 1))
+            : 1,
+          subscription: subscriptionFields,
+        }),
       });
 
       if (res.ok) {
         const data = await res.json();
-        if (data.subscription) {
-          setSubscription(data.subscription);
-          syncPlanForm(data.subscription);
-        }
+        const nextCustomer = data.customer || customer;
+        const nextSub = data.subscription || subscription;
+        if (data.customer) setCustomer(data.customer);
+        if (data.subscription) setSubscription(data.subscription);
+        syncPlanForm(nextSub, nextCustomer);
         setEditingPlan(false);
         toast("Subscription plan & rates updated successfully!", "success");
       } else {
@@ -336,11 +369,17 @@ export default function CustomerProfilePage() {
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-stone-900">{customer.name}</h1>
               <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-thuso-100 text-thuso-800">
                 {customer.customer_number}
               </span>
+              {customer.customer_type === "corporate" && (
+                <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase">
+                  <Building2 className="w-3 h-3" />
+                  Corporate
+                </span>
+              )}
               <span
                 className={cn(
                   "text-xs font-bold px-2 py-0.5 rounded-full uppercase tracking-wider border",
@@ -676,25 +715,39 @@ export default function CustomerProfilePage() {
           const isSkipped = (s?: string) =>
             s === "cancelled" || s === "no_meal" || s === "not_taken";
 
+          const isCorp = customer?.customer_type === "corporate";
+          const defLunch = Math.max(1, Number(customer?.default_lunch_qty) || 1);
+          const defDinner = Math.max(1, Number(customer?.default_dinner_qty) || 1);
+
           const parsedDays = (calendarData?.days || []).map((d: any) => {
             const lunchTakenQty = isTaken(d.lunch?.status)
-              ? Math.max(1, Number(d.lunch?.quantity) || 1)
+              ? Math.max(1, Number(d.lunch?.quantity) || (isCorp ? defLunch : 1))
               : 0;
             const dinnerTakenQty = isTaken(d.dinner?.status)
-              ? Math.max(1, Number(d.dinner?.quantity) || 1)
+              ? Math.max(1, Number(d.dinner?.quantity) || (isCorp ? defDinner : 1))
               : 0;
-            const lunchExtra =
-              d.lunch?.status === "extra"
-                ? lunchTakenQty > 1
-                  ? lunchTakenQty - 1
-                  : 1
-                : Math.max(0, lunchTakenQty - 1);
-            const dinnerExtra =
-              d.dinner?.status === "extra"
-                ? dinnerTakenQty > 1
-                  ? dinnerTakenQty - 1
-                  : 1
-                : Math.max(0, dinnerTakenQty - 1);
+            const lunchExtra = isCorp
+              ? d.lunch?.status === "extra"
+                ? lunchTakenQty > defLunch
+                  ? lunchTakenQty - defLunch
+                  : lunchTakenQty
+                : 0
+              : d.lunch?.status === "extra"
+              ? lunchTakenQty > 1
+                ? lunchTakenQty - 1
+                : 1
+              : Math.max(0, lunchTakenQty - 1);
+            const dinnerExtra = isCorp
+              ? d.dinner?.status === "extra"
+                ? dinnerTakenQty > defDinner
+                  ? dinnerTakenQty - defDinner
+                  : dinnerTakenQty
+                : 0
+              : d.dinner?.status === "extra"
+              ? dinnerTakenQty > 1
+                ? dinnerTakenQty - 1
+                : 1
+              : Math.max(0, dinnerTakenQty - 1);
 
             return {
               ...d,
@@ -1388,6 +1441,27 @@ export default function CustomerProfilePage() {
             </div>
 
             <div className="flex items-center justify-between py-1.5 border-b border-stone-100">
+              <span className="text-stone-400 font-medium">Customer Type</span>
+              <span
+                className={cn(
+                  "font-bold px-2 py-0.5 rounded-full text-[11px] border",
+                  customer.customer_type === "corporate"
+                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                    : "bg-stone-50 text-stone-700 border-stone-200"
+                )}
+              >
+                {customer.customer_type === "corporate" ? "Corporate Company" : "Individual"}
+              </span>
+            </div>
+
+            {customer.customer_type === "corporate" && customer.contact_person && (
+              <div className="flex items-center justify-between py-1.5 border-b border-stone-100">
+                <span className="text-stone-400 font-medium">HR / Contact Person</span>
+                <span className="font-semibold text-stone-900">{customer.contact_person}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between py-1.5 border-b border-stone-100">
               <span className="text-stone-400 font-medium">Company</span>
               <span className="font-semibold">{customer.company || "Individual / Home"}</span>
             </div>
@@ -1426,7 +1500,7 @@ export default function CustomerProfilePage() {
               <button
                 type="button"
                 onClick={() => {
-                  syncPlanForm(subscription);
+                  syncPlanForm(subscription, customer);
                   setEditingPlan(true);
                 }}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-thuso-700 hover:text-thuso-800 bg-thuso-50 hover:bg-thuso-100 px-2.5 py-1 rounded-lg border border-thuso-200 transition-colors"
@@ -1439,6 +1513,77 @@ export default function CustomerProfilePage() {
 
           {editingPlan ? (
             <form onSubmit={handleSavePlan} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-stone-600 mb-1">Customer Type</label>
+                  <select
+                    value={planForm.customer_type}
+                    onChange={(e: any) =>
+                      setPlanForm({ ...planForm, customer_type: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white font-medium focus:outline-none focus:border-thuso-600"
+                  >
+                    <option value="individual">Individual Customer</option>
+                    <option value="corporate">Corporate Company (Employees)</option>
+                  </select>
+                </div>
+                {planForm.customer_type === "corporate" && (
+                  <div>
+                    <label className="block font-semibold text-stone-600 mb-1">
+                      HR / Contact Person
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Priya Kulkarni"
+                      value={planForm.contact_person}
+                      onChange={(e) =>
+                        setPlanForm({ ...planForm, contact_person: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 font-medium focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {planForm.customer_type === "corporate" && (
+                <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
+                  <div>
+                    <label className="block font-semibold text-indigo-900 mb-1">
+                      Default Lunch Tiffins
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={planForm.default_lunch_qty}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          default_lunch_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-indigo-900 mb-1">
+                      Default Dinner Tiffins
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={planForm.default_dinner_qty}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          default_dinner_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-stone-600 mb-1">Plan Name</label>
@@ -1593,6 +1738,15 @@ export default function CustomerProfilePage() {
                 <span className="text-stone-400 font-medium">Billing Type</span>
                 <span className="font-semibold capitalize">{subscription.billing_type.replace("_", " ")}</span>
               </div>
+
+              {customer.customer_type === "corporate" && (
+                <div className="flex items-center justify-between py-1.5 border-b border-stone-100">
+                  <span className="text-stone-400 font-medium">Daily Employee Tiffins</span>
+                  <span className="font-bold text-indigo-700">
+                    {customer.default_lunch_qty ?? 0} Lunch / {customer.default_dinner_qty ?? 0} Dinner
+                  </span>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2 pt-2 text-center">
                 <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
