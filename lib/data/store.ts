@@ -282,6 +282,24 @@ function getActiveSupabase() {
 // ----------------------------------------------------------------------
 // PROVIDERS (MULTI-TENANT TIFFIN SERVICE PROVIDERS)
 // ----------------------------------------------------------------------
+const MIGRATION_REQUIRED_MSG =
+  "Database migration required: please run supabase/migrations/20261223000000_multi_tenant_providers.sql in your Supabase SQL Editor to enable multi-tenant providers.";
+
+function isMissingMultiTenantSchemaError(err: any): boolean {
+  const msg = String(err?.message || err || "").toLowerCase();
+  const code = String(err?.code || "");
+  return (
+    code === "42703" ||
+    code === "42P01" ||
+    code === "PGRST204" ||
+    code === "PGRST205" ||
+    (msg.includes("provider_id") && msg.includes("does not exist")) ||
+    (msg.includes("providers") && msg.includes("does not exist")) ||
+    (msg.includes("could not find the table") && msg.includes("providers")) ||
+    (msg.includes("could not find the") && msg.includes("provider_id"))
+  );
+}
+
 export async function getProviders(): Promise<ProviderWithStats[]> {
   const todayStr = getTodayDateIST();
   const supabase = getActiveSupabase();
@@ -303,14 +321,27 @@ export async function getProviders(): Promise<ProviderWithStats[]> {
     ]);
 
     if (pRes.error) {
-      console.error("Supabase error in getProviders:", pRes.error);
-      throw new Error(`Failed to load providers: ${pRes.error.message}`);
+      if (isMissingMultiTenantSchemaError(pRes.error)) {
+        providers = [createDefaultThusoProvider()];
+      } else {
+        console.error("Supabase error in getProviders:", pRes.error);
+        throw new Error(`Failed to load providers: ${pRes.error.message}`);
+      }
+    } else {
+      providers = (pRes.data || []) as Provider[];
+      if (!providers.some((p) => p.id === DEFAULT_PROVIDER_ID)) {
+        providers.unshift(createDefaultThusoProvider());
+      }
     }
-    providers = (pRes.data || []) as Provider[];
-    if (!providers.some((p) => p.id === DEFAULT_PROVIDER_ID)) {
-      providers.unshift(createDefaultThusoProvider());
+
+    let rawCusts = cRes.data;
+    if (cRes.error && isMissingMultiTenantSchemaError(cRes.error)) {
+      const fb = await supabase
+        .from("customers")
+        .select("id, status, company, customer_number");
+      rawCusts = fb.data as any;
     }
-    allCustomers = ((cRes.data || []) as Customer[]).map((c) => ({
+    allCustomers = ((rawCusts || []) as Customer[]).map((c) => ({
       ...c,
       provider_id: c.provider_id || DEFAULT_PROVIDER_ID,
     }));
@@ -436,7 +467,12 @@ export async function createProvider(data: {
   const supabase = getActiveSupabase();
 
   if (supabase) {
-    const { data: existingList } = await supabase.from("providers").select("id, phone, email");
+    const { data: existingList, error: existingErr } = await supabase
+      .from("providers")
+      .select("id, phone, email");
+    if (existingErr && isMissingMultiTenantSchemaError(existingErr)) {
+      throw new Error(MIGRATION_REQUIRED_MSG);
+    }
     const duplicatePhone = (existingList || []).some(
       (p: any) => String(p.phone || "").replace(/[^0-9]/g, "").slice(-10) === normalizedPhone
     );
@@ -446,6 +482,9 @@ export async function createProvider(data: {
 
     const { error } = await supabase.from("providers").insert(newProvider);
     if (error) {
+      if (isMissingMultiTenantSchemaError(error)) {
+        throw new Error(MIGRATION_REQUIRED_MSG);
+      }
       throw new Error(`Failed to register provider: ${error.message}`);
     }
     await supabase.from("business_settings").insert(defaultSettings);
@@ -526,7 +565,12 @@ export async function updateProvider(
       .eq("id", id)
       .select()
       .maybeSingle();
-    if (error) throw new Error(`Failed to update provider: ${error.message}`);
+    if (error) {
+      if (isMissingMultiTenantSchemaError(error)) {
+        throw new Error(MIGRATION_REQUIRED_MSG);
+      }
+      throw new Error(`Failed to update provider: ${error.message}`);
+    }
     return data ? sanitizeProvider(data as Provider) : null;
   }
 
@@ -590,12 +634,20 @@ export async function getBusinessSettings(
   const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const supabase = getActiveSupabase();
   if (supabase) {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("business_settings")
       .select("*")
       .eq("provider_id", targetProviderId)
       .limit(1)
       .maybeSingle();
+
+    let missingSchema = false;
+    if (error && isMissingMultiTenantSchemaError(error)) {
+      missingSchema = true;
+      const fb = await supabase.from("business_settings").select("*").limit(1).maybeSingle();
+      data = fb.data;
+      error = fb.error;
+    }
 
     if (error) {
       console.error("Supabase error in getBusinessSettings:", error);
@@ -605,9 +657,11 @@ export async function getBusinessSettings(
     if (!data) {
       const provider = await getProviderById(targetProviderId);
       const defaultSettings = makeDefaultProviderSettings(targetProviderId, provider);
+      const insertRow: any = { ...defaultSettings };
+      if (missingSchema) delete insertRow.provider_id;
       const { data: created, error: createErr } = await supabase
         .from("business_settings")
-        .insert(defaultSettings)
+        .insert(insertRow)
         .select()
         .single();
       if (createErr) {
@@ -654,12 +708,25 @@ export async function updateBusinessSettings(
     };
     delete (cleanUpdates as any).id;
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("business_settings")
       .update(cleanUpdates)
       .eq("id", current.id)
       .select()
       .single();
+
+    if (error && isMissingMultiTenantSchemaError(error)) {
+      const fallbackUpdates: any = { ...cleanUpdates };
+      delete fallbackUpdates.provider_id;
+      const fb = await supabase
+        .from("business_settings")
+        .update(fallbackUpdates)
+        .eq("id", current.id)
+        .select()
+        .single();
+      data = fb.data;
+      error = fb.error;
+    }
 
     if (error) {
       console.error("Supabase error in updateBusinessSettings:", error);
@@ -825,7 +892,16 @@ export async function getCustomers(
       q = q.eq("status", filter.status);
     }
 
-    const { data, error } = await q.order("created_at", { ascending: false });
+    let { data, error } = await q.order("created_at", { ascending: false });
+    if (error && isMissingMultiTenantSchemaError(error)) {
+      let fbQ = supabase.from("customers").select("*");
+      if (filter?.status && filter.status !== "all") {
+        fbQ = fbQ.eq("status", filter.status);
+      }
+      const fb = await fbQ.order("created_at", { ascending: false });
+      data = fb.data;
+      error = fb.error;
+    }
     if (error) {
       console.error("Supabase error in getCustomers:", error);
       throw new Error(`Failed to fetch customers: ${error.message}`);
@@ -894,7 +970,13 @@ export async function getCustomerById(
   if (supabase) {
     let q = supabase.from("customers").select("*").eq("id", id);
     if (providerId) q = q.eq("provider_id", providerId);
-    const { data, error } = await q.maybeSingle();
+    let { data, error } = await q.maybeSingle();
+
+    if (error && isMissingMultiTenantSchemaError(error)) {
+      const fb = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
+      data = fb.data;
+      error = fb.error;
+    }
 
     if (error) {
       console.error(`Supabase error in getCustomerById(${id}):`, error);
@@ -979,10 +1061,16 @@ export async function createCustomer(
   const supabase = getActiveSupabase();
   if (supabase) {
     // Determine next unique customer_number within this provider's prefix
-    const { data: allCusts, error: fetchErr } = await supabase
+    let { data: allCusts, error: fetchErr } = await supabase
       .from("customers")
       .select("customer_number")
       .eq("provider_id", targetProviderId);
+
+    if (fetchErr && isMissingMultiTenantSchemaError(fetchErr)) {
+      const fb = await supabase.from("customers").select("customer_number");
+      allCusts = fb.data;
+      fetchErr = fb.error;
+    }
 
     if (fetchErr) {
       console.error("Supabase error reading customer numbers:", fetchErr);
@@ -1016,7 +1104,13 @@ export async function createCustomer(
       updated_at: now,
     };
 
-    const { error: custErr } = await supabase.from("customers").insert(customerRow);
+    let { error: custErr } = await supabase.from("customers").insert(customerRow);
+    if (custErr && isMissingMultiTenantSchemaError(custErr)) {
+      const fbRow: any = { ...customerRow };
+      delete fbRow.provider_id;
+      const fb = await supabase.from("customers").insert(fbRow);
+      custErr = fb.error;
+    }
     if (custErr) {
       console.error("Supabase error in createCustomer:", custErr);
       throw new Error(`Failed to insert customer: ${custErr.message}`);
@@ -1144,7 +1238,11 @@ export async function updateCustomer(
     // Fetch raw record so we never accidentally strip <!--PWD:...--> or <!--CORP:...-->
     let rq = supabase.from("customers").select("*").eq("id", id);
     if (providerId) rq = rq.eq("provider_id", providerId);
-    const { data: rawCurrent } = await rq.maybeSingle();
+    let { data: rawCurrent, error: rqErr } = await rq.maybeSingle();
+    if (rqErr && isMissingMultiTenantSchemaError(rqErr)) {
+      const fb = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
+      rawCurrent = fb.data;
+    }
     if (!rawCurrent) return null;
 
     const existingRawNotes = rawCurrent?.delivery_notes || "";
@@ -1344,10 +1442,16 @@ export async function getSubscriptions(
   const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const supabase = getActiveSupabase();
   if (supabase) {
-    const [{ data: custs }, { data, error }] = await Promise.all([
+    const [custRes, { data, error }] = await Promise.all([
       supabase.from("customers").select("id").eq("provider_id", targetProviderId),
       supabase.from("subscriptions").select("*").order("created_at", { ascending: false }),
     ]);
+
+    let custs = custRes.data;
+    if (custRes.error && isMissingMultiTenantSchemaError(custRes.error)) {
+      const fb = await supabase.from("customers").select("id");
+      custs = fb.data;
+    }
 
     if (error) {
       console.error("Supabase error in getSubscriptions:", error);
@@ -1677,7 +1781,7 @@ export async function getDailyRegister(
   if (supabase) {
     // Run customers, subscriptions, and delivery_records queries in parallel
     const [
-      { data: activeCustomers, error: cErr },
+      custRes,
       { data: subs, error: sErr },
       { data: records, error: dErr },
     ] = await Promise.all([
@@ -1697,6 +1801,18 @@ export async function getDailyRegister(
         .eq("delivery_date", dateStr)
         .eq("meal_type", mealType),
     ]);
+
+    let activeCustomers = custRes.data;
+    let cErr = custRes.error;
+    if (cErr && isMissingMultiTenantSchemaError(cErr)) {
+      const fb = await supabase
+        .from("customers")
+        .select("*")
+        .eq("status", "active")
+        .order("name", { ascending: true });
+      activeCustomers = fb.data;
+      cErr = fb.error;
+    }
 
     if (cErr) {
       console.error("Supabase error in getDailyRegister (customers):", cErr);
@@ -2919,7 +3035,14 @@ async function getOrCreateWalkinCateringAnchor(
       created_at: now,
       updated_at: now,
     };
-    const { data, error } = await supabase.from("customers").insert(row).select().single();
+    let { data, error } = await supabase.from("customers").insert(row).select().single();
+    if (error && isMissingMultiTenantSchemaError(error)) {
+      const fbRow: any = { ...row };
+      delete fbRow.provider_id;
+      const fb = await supabase.from("customers").insert(fbRow).select().single();
+      data = fb.data;
+      error = fb.error;
+    }
     if (error) {
       throw new Error(`Failed to initialize guest billing anchor: ${error.message}`);
     }
@@ -4268,7 +4391,7 @@ export async function getAdminDashboardStats(
   const supabase = getActiveSupabase();
   if (supabase) {
     const [
-      { data: allCusts, error: cErr },
+      custRes,
       { data: todayDeliveries, error: dErr },
       { data: monthInvoices },
       { data: rawPendingInvoices },
@@ -4295,6 +4418,16 @@ export async function getAdminDashboardStats(
         .order("payment_date", { ascending: false })
         .limit(50),
     ]);
+
+    let allCusts: any[] | null = custRes.data as any;
+    let cErr = custRes.error;
+    if (cErr && isMissingMultiTenantSchemaError(cErr)) {
+      const fb = await supabase
+        .from("customers")
+        .select("id, status, join_date, company, customer_number");
+      allCusts = fb.data as any;
+      cErr = fb.error;
+    }
 
     if (cErr) {
       console.error("Supabase error in getAdminDashboardStats (customers):", cErr);

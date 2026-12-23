@@ -59,13 +59,19 @@ export default function AdminDashboardPage() {
 
   const fetchStats = () => {
     Promise.all([
-      fetch("/api/dashboard/stats", { cache: "no-store" }).then((res) => res.json()),
+      fetch("/api/dashboard/stats", { cache: "no-store" }).then((res) =>
+        res.ok ? res.json() : null
+      ),
       fetch(`/api/reports?month=${currentMonthKey}`, { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null),
     ])
       .then(([statsData, reportData]) => {
-        setStats(statsData);
+        if (statsData && !statsData.error) {
+          setStats(statsData);
+        } else {
+          setStats(null);
+        }
         if (reportData?.dailyBreakdown && Array.isArray(reportData.dailyBreakdown)) {
           const sorted = [...reportData.dailyBreakdown]
             .sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)))

@@ -42,8 +42,10 @@ export default function BusinessSettingsPage() {
 
   useEffect(() => {
     fetch("/api/settings", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => setSettings(data))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && !data.error) setSettings(data);
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
 
