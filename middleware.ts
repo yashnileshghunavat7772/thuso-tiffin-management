@@ -29,16 +29,33 @@ export async function middleware(request: NextRequest) {
     if (
       pathname === "/api/auth/login" ||
       pathname === "/api/auth/logout" ||
-      pathname === "/api/auth/me"
+      pathname === "/api/auth/me" ||
+      pathname === "/api/auth/register-provider"
     ) {
       return NextResponse.next();
     }
 
     const isAdmin = session?.role === "admin";
+    const isSuperAdmin = Boolean(
+      isAdmin && (session?.isSuperAdmin === true || session?.phone === "7875732006")
+    );
 
-    // Strictly Admin-only routes
+    // Strictly Super-Admin-only routes
+    if (
+      pathname.startsWith("/api/providers") ||
+      pathname.startsWith("/api/database")
+    ) {
+      if (!isSuperAdmin) {
+        return NextResponse.json(
+          { error: "Forbidden: Super Admin access required" },
+          { status: isAdmin ? 403 : 401 }
+        );
+      }
+      return NextResponse.next();
+    }
+
+    // Strictly Admin-only routes (scoped per provider inside handlers)
     const adminOnlyPrefixes = [
-      "/api/database",
       "/api/reports",
       "/api/catering",
       "/api/dashboard",

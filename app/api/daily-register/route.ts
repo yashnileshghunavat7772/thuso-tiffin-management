@@ -7,6 +7,7 @@ import {
 } from "@/lib/data/store";
 import { MealType, DeliveryStatus } from "@/types";
 import { getTodayDateIST } from "@/lib/utils";
+import { getSessionFromRequest, getProviderIdFromSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -14,11 +15,13 @@ export const fetchCache = "force-no-store";
 
 export async function GET(request: NextRequest) {
   try {
+    const session = await getSessionFromRequest(request);
+    const providerId = getProviderIdFromSession(session);
     const searchParams = request.nextUrl.searchParams;
     const date = searchParams.get("date") || getTodayDateIST();
     const meal = (searchParams.get("meal") as MealType) || "lunch";
 
-    const data = await getDailyRegister(date, meal);
+    const data = await getDailyRegister(date, meal, providerId);
     return NextResponse.json(data, {
       headers: {
         "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
@@ -32,6 +35,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const session = await getSessionFromRequest(request);
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const providerId = getProviderIdFromSession(session);
     const body = await request.json();
     const { action } = body;
 
@@ -41,7 +49,8 @@ export async function POST(request: NextRequest) {
         dateStr,
         mealType,
         marks: Array.isArray(marks) ? marks : [],
-        updatedBy: updatedBy || "admin",
+        updatedBy: updatedBy || session.phone || "admin",
+        providerId,
       });
       return NextResponse.json({ success: true, savedCount: result.savedCount });
     }
@@ -53,7 +62,8 @@ export async function POST(request: NextRequest) {
         mealType,
         customerIds,
         status,
-        updatedBy: updatedBy || "admin",
+        updatedBy: updatedBy || session.phone || "admin",
+        providerId,
       });
       return NextResponse.json({ success: true, count });
     }
@@ -68,7 +78,8 @@ export async function POST(request: NextRequest) {
       quantity,
       price,
       notes,
-      updatedBy: updatedBy || "admin",
+      updatedBy: updatedBy || session.phone || "admin",
+      providerId,
     });
 
     return NextResponse.json({ success: true, record });

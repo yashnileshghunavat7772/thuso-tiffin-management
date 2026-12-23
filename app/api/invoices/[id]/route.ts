@@ -5,6 +5,7 @@ import {
   updateInvoiceDetails,
   deleteInvoiceById,
 } from "@/lib/data/store";
+import { getSessionFromRequest, getProviderIdFromSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,10 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const invoice = await getInvoiceById(params.id);
+    const session = await getSessionFromRequest(request);
+    const providerId =
+      session?.role === "admin" ? getProviderIdFromSession(session) : undefined;
+    const invoice = await getInvoiceById(params.id, providerId);
     if (!invoice) {
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     }
@@ -31,6 +35,8 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionFromRequest(request);
+    const providerId = getProviderIdFromSession(session);
     const body = await request.json();
     const {
       status,
@@ -69,28 +75,34 @@ export async function PATCH(
     // Dashboard partial-payment incremental flow passes { status: "partially_paid", amount } without paidAmount
     const updated =
       !hasFullEditFields && status && amount !== undefined
-        ? await updateInvoicePaymentStatus({
-            invoiceId: params.id,
-            status,
-            amount: Number(amount),
-            paymentMethod,
-            transactionId,
-            notes,
-          })
-        : await updateInvoiceDetails({
-            invoiceId: params.id,
-            items,
-            discount,
-            deliveryCharges,
-            gstPercent,
-            totalAmount,
-            status,
-            paidAmount: paidAmount !== undefined ? Number(paidAmount) : undefined,
-            paymentMethod,
-            invoiceDate,
-            dueDate,
-            notes,
-          });
+        ? await updateInvoicePaymentStatus(
+            {
+              invoiceId: params.id,
+              status,
+              amount: Number(amount),
+              paymentMethod,
+              transactionId,
+              notes,
+            },
+            providerId
+          )
+        : await updateInvoiceDetails(
+            {
+              invoiceId: params.id,
+              items,
+              discount,
+              deliveryCharges,
+              gstPercent,
+              totalAmount,
+              status,
+              paidAmount: paidAmount !== undefined ? Number(paidAmount) : undefined,
+              paymentMethod,
+              invoiceDate,
+              dueDate,
+              notes,
+            },
+            providerId
+          );
 
     if (!updated) {
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
@@ -111,7 +123,9 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const deleted = await deleteInvoiceById(params.id);
+    const session = await getSessionFromRequest(request);
+    const providerId = getProviderIdFromSession(session);
+    const deleted = await deleteInvoiceById(params.id, providerId);
     if (!deleted) {
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     }

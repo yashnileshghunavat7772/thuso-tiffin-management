@@ -200,14 +200,22 @@ export default function HomePage() {
                     <ChevronRight className="w-4 h-4 ml-auto" />
                   </Link>
                 ) : (
-                  <Link
-                    href="/login?type=admin"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#181c24] hover:bg-black text-white font-bold text-xs sm:text-sm transition-all shadow-sm"
-                  >
-                    <Lock className="w-4 h-4 text-amber-400" />
-                    <span>Business Login Required</span>
-                    <ChevronRight className="w-4 h-4 ml-auto" />
-                  </Link>
+                  <div className="space-y-2">
+                    <Link
+                      href="/login?type=admin"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#181c24] hover:bg-black text-white font-bold text-xs sm:text-sm transition-all shadow-sm"
+                    >
+                      <Lock className="w-4 h-4 text-amber-400" />
+                      <span>Business Login Required</span>
+                      <ChevronRight className="w-4 h-4 ml-auto" />
+                    </Link>
+                    <Link
+                      href="/login?type=admin&mode=register"
+                      className="block text-center text-[11px] font-semibold text-amber-700 hover:text-amber-800 hover:underline"
+                    >
+                      New tiffin service provider? Register your business →
+                    </Link>
+                  </div>
                 )}
               </div>
             </div>

@@ -20,6 +20,37 @@ export type CustomerStatus = "active" | "paused" | "inactive";
 
 export type CustomerType = "individual" | "corporate";
 
+export type ProviderStatus = "pending" | "active" | "rejected" | "suspended";
+
+export const DEFAULT_PROVIDER_ID = "provider-thuso";
+
+export interface Provider {
+  id: string;
+  business_name: string;
+  owner_name: string;
+  phone: string;
+  email?: string;
+  password?: string;
+  address?: string;
+  city?: string;
+  status: ProviderStatus;
+  rejection_reason?: string;
+  is_super_admin?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProviderWithStats extends Provider {
+  stats: {
+    totalCustomers: number;
+    activeCustomers: number;
+    todayMeals: number;
+    totalInvoices: number;
+    totalRevenue: number;
+    pendingDues: number;
+  };
+}
+
 export type SubscriptionStatus = "active" | "paused" | "inactive" | "completed";
 
 export type InvoiceStatus =
@@ -49,6 +80,7 @@ export type NotificationType =
 
 export interface Customer {
   id: string;
+  provider_id?: string;
   user_id?: string;
   customer_number: string;
   name: string;
@@ -73,6 +105,9 @@ export type UserRole = "admin" | "customer";
 export interface AuthSession {
   userId: string;
   role: UserRole;
+  isSuperAdmin?: boolean;
+  providerId: string;
+  businessName?: string;
   phone: string;
   name: string;
   customerId?: string;
@@ -194,6 +229,7 @@ export interface AuditLog {
 
 export interface BusinessSettings {
   id: string;
+  provider_id?: string;
   business_name: string;
   tagline: string;
   phone: string;
@@ -216,6 +252,7 @@ export interface BusinessSettings {
 
 export interface Holiday {
   id: string;
+  provider_id?: string;
   holiday_date: string;
   name: string;
   skip_lunch: boolean;

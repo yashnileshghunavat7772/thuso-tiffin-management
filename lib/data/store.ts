@@ -1,10 +1,15 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
+import crypto from "crypto";
 import { getSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase";
 import {
   Customer,
   CustomerType,
+  Provider,
+  ProviderStatus,
+  ProviderWithStats,
+  DEFAULT_PROVIDER_ID,
   Subscription,
   DeliveryRecord,
   Invoice,
@@ -33,6 +38,8 @@ import { getTodayDateIST } from "@/lib/utils";
 
 export interface StoreData {
   settings: BusinessSettings;
+  providers?: Provider[];
+  providerSettings?: Record<string, BusinessSettings>;
   customers: Customer[];
   subscriptions: Subscription[];
   deliveryRecords: DeliveryRecord[];
@@ -41,6 +48,114 @@ export interface StoreData {
   notifications: Notification[];
   auditLogs: AuditLog[];
   holidays: Holiday[];
+}
+
+function hashProviderPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 32).toString("hex");
+  return `scrypt:${salt}:${hash}`;
+}
+
+function verifyProviderPassword(password: string, stored?: string | null): boolean {
+  if (!stored || !password) return false;
+  if (stored.startsWith("scrypt:")) {
+    const parts = stored.split(":");
+    if (parts.length !== 3) return false;
+    const [, salt, hex] = parts;
+    try {
+      const derived = crypto.scryptSync(password, salt, 32);
+      const expected = Buffer.from(hex, "hex");
+      if (derived.length !== expected.length) return false;
+      return crypto.timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+  return password === stored;
+}
+
+function createDefaultThusoProvider(): Provider {
+  const now = new Date().toISOString();
+  return {
+    id: DEFAULT_PROVIDER_ID,
+    business_name: "Thuso – Rakhi's Kitchen",
+    owner_name: "Chef Rakhi",
+    phone: "7875732006",
+    email: "care@thusotiffin.com",
+    password: hashProviderPassword("yasht007"),
+    address: "Green Park, Lohegaon Wagholi Rd, Opp. Yojna Poultry Farm, Lohegaon, Pune",
+    city: "Pune",
+    status: "active",
+    is_super_admin: true,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+function sanitizeProvider(p: Provider): Provider {
+  const { password: _omitted, ...safe } = p;
+  return safe;
+}
+
+function makeDefaultProviderSettings(
+  providerId: string,
+  provider?: Partial<Provider> | null
+): BusinessSettings {
+  const isDefault = providerId === DEFAULT_PROVIDER_ID;
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    provider_id: providerId,
+    business_name: provider?.business_name || (isDefault ? "Thuso – Rakhi's Kitchen" : "Thuso Partner Kitchen"),
+    tagline: isDefault
+      ? "Fresh, Pure & Nutritious Homemade Meals Daily"
+      : "Fresh Homemade Tiffins & Meals",
+    phone: provider?.phone || (isDefault ? "7875732006" : ""),
+    alternate_phone: isDefault ? "7385843281" : "",
+    email: provider?.email || (isDefault ? "care@thusotiffin.com" : ""),
+    address:
+      provider?.address ||
+      (isDefault
+        ? "Green Park, Lohegaon Wagholi Rd, Opp. Yojna Poultry Farm, Lohegaon, Pune"
+        : provider?.city || ""),
+    gst_number: isDefault ? "27AABCU9603R1ZM" : "",
+    upi_id: provider?.phone || (isDefault ? "7875732006" : ""),
+    account_name: provider?.owner_name || provider?.business_name || (isDefault ? "Rakhi (Thuso Kitchen)" : ""),
+    default_lunch_rate: 60.0,
+    default_dinner_rate: 60.0,
+    default_extra_rate: 70.0,
+    billing_cycle_day: 1,
+    due_days_after_issue: 7,
+    timezone: "Asia/Kolkata",
+    currency: "INR",
+    date_format: "DD MMM YYYY",
+    updated_at: now,
+  };
+}
+
+function normalizeLocalStore(data: StoreData): StoreData {
+  if (!Array.isArray(data.providers)) {
+    data.providers = [];
+  }
+  const hasDefault = data.providers.some((p) => p.id === DEFAULT_PROVIDER_ID);
+  if (!hasDefault) {
+    data.providers.unshift(createDefaultThusoProvider());
+  }
+  if (!data.providerSettings || typeof data.providerSettings !== "object") {
+    data.providerSettings = {};
+  }
+  if (!data.providerSettings[DEFAULT_PROVIDER_ID]) {
+    data.providerSettings[DEFAULT_PROVIDER_ID] = {
+      ...data.settings,
+      provider_id: DEFAULT_PROVIDER_ID,
+    };
+  }
+  if (Array.isArray(data.customers)) {
+    for (const c of data.customers) {
+      if (!c.provider_id) c.provider_id = DEFAULT_PROVIDER_ID;
+    }
+  }
+  return data;
 }
 
 // Local File Store Paths (Fallback exclusively for local offline development)
@@ -104,24 +219,31 @@ function writeLocalFileSafe(filePath: string, data: StoreData): boolean {
 function loadLocalStore(): StoreData {
   const primary = readLocalFileSafe(DB_FILE_PATH);
   if (primary) {
-    localMemoryStore = primary;
+    localMemoryStore = normalizeLocalStore(primary);
     return localMemoryStore;
   }
   const backup = readLocalFileSafe(BACKUP_FILE_PATH);
   if (backup) {
-    localMemoryStore = backup;
+    localMemoryStore = normalizeLocalStore(backup);
     return localMemoryStore;
   }
   const safe = readLocalFileSafe(SAFE_FILE_PATH);
   if (safe) {
-    localMemoryStore = safe;
+    localMemoryStore = normalizeLocalStore(safe);
     return localMemoryStore;
   }
-  if (localMemoryStore) return localMemoryStore;
+  if (localMemoryStore) return normalizeLocalStore(localMemoryStore);
 
-  localMemoryStore = {
+  localMemoryStore = normalizeLocalStore({
     settings: initialBusinessSettings,
-    customers: initialCustomers,
+    providers: [createDefaultThusoProvider()],
+    providerSettings: {
+      [DEFAULT_PROVIDER_ID]: {
+        ...initialBusinessSettings,
+        provider_id: DEFAULT_PROVIDER_ID,
+      },
+    },
+    customers: initialCustomers.map((c) => ({ ...c, provider_id: DEFAULT_PROVIDER_ID })),
     subscriptions: initialSubscriptions,
     deliveryRecords: initialDeliveryRecords,
     invoices: initialInvoices,
@@ -129,7 +251,7 @@ function loadLocalStore(): StoreData {
     notifications: initialNotifications,
     auditLogs: initialAuditLogs,
     holidays: initialHolidays,
-  };
+  });
   return localMemoryStore;
 }
 
@@ -158,14 +280,320 @@ function getActiveSupabase() {
 }
 
 // ----------------------------------------------------------------------
-// BUSINESS SETTINGS
+// PROVIDERS (MULTI-TENANT TIFFIN SERVICE PROVIDERS)
 // ----------------------------------------------------------------------
-export async function getBusinessSettings(): Promise<BusinessSettings> {
+export async function getProviders(): Promise<ProviderWithStats[]> {
+  const todayStr = getTodayDateIST();
+  const supabase = getActiveSupabase();
+
+  let providers: Provider[] = [];
+  let allCustomers: Customer[] = [];
+  let allDeliveries: DeliveryRecord[] = [];
+  let allInvoices: Invoice[] = [];
+
+  if (supabase) {
+    const [pRes, cRes, dRes, iRes] = await Promise.all([
+      supabase.from("providers").select("*").order("created_at", { ascending: true }),
+      supabase.from("customers").select("id, provider_id, status, company, customer_number"),
+      supabase
+        .from("delivery_records")
+        .select("customer_id, status, quantity")
+        .eq("delivery_date", todayStr),
+      supabase.from("invoices").select("customer_id, total_amount, balance_due, status"),
+    ]);
+
+    if (pRes.error) {
+      console.error("Supabase error in getProviders:", pRes.error);
+      throw new Error(`Failed to load providers: ${pRes.error.message}`);
+    }
+    providers = (pRes.data || []) as Provider[];
+    if (!providers.some((p) => p.id === DEFAULT_PROVIDER_ID)) {
+      providers.unshift(createDefaultThusoProvider());
+    }
+    allCustomers = ((cRes.data || []) as Customer[]).map((c) => ({
+      ...c,
+      provider_id: c.provider_id || DEFAULT_PROVIDER_ID,
+    }));
+    allDeliveries = ((dRes.data || []) as DeliveryRecord[]).map((d) => ({
+      ...d,
+      status: fromDbDeliveryStatus(d.status),
+    }));
+    allInvoices = (iRes.data || []) as Invoice[];
+  } else {
+    const store = loadLocalStore();
+    providers = [...(store.providers || [])];
+    allCustomers = store.customers.map((c) => ({
+      ...c,
+      provider_id: c.provider_id || DEFAULT_PROVIDER_ID,
+    }));
+    allDeliveries = store.deliveryRecords.filter((d) => d.delivery_date === todayStr);
+    allInvoices = store.invoices;
+  }
+
+  return providers.map((p) => {
+    const pCusts = allCustomers.filter(
+      (c) =>
+        (c.provider_id || DEFAULT_PROVIDER_ID) === p.id &&
+        c.company !== "__SYSTEM_WALKIN__" &&
+        !String(c.customer_number || "").startsWith("WALKIN-CAT")
+    );
+    const pCustIdSet = new Set(
+      allCustomers
+        .filter((c) => (c.provider_id || DEFAULT_PROVIDER_ID) === p.id)
+        .map((c) => c.id)
+    );
+    const todayMeals = allDeliveries
+      .filter((d) => pCustIdSet.has(d.customer_id) && isBillableDeliveryStatus(d.status))
+      .reduce((sum, d) => sum + Math.max(1, Number(d.quantity) || 1), 0);
+    const pInvoices = allInvoices.filter(
+      (inv) => pCustIdSet.has(inv.customer_id) && inv.status !== "cancelled"
+    );
+    const totalRevenue = pInvoices.reduce(
+      (sum, inv) => sum + Number(inv.total_amount || 0),
+      0
+    );
+    const pendingDues = pInvoices.reduce(
+      (sum, inv) => sum + Number(inv.balance_due || 0),
+      0
+    );
+
+    return {
+      ...sanitizeProvider(p),
+      stats: {
+        totalCustomers: pCusts.length,
+        activeCustomers: pCusts.filter((c) => c.status === "active").length,
+        todayMeals,
+        totalInvoices: pInvoices.length,
+        totalRevenue: Math.round(totalRevenue * 100) / 100,
+        pendingDues: Math.round(pendingDues * 100) / 100,
+      },
+    };
+  });
+}
+
+export async function getProviderById(id: string): Promise<Provider | null> {
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("providers")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) return null;
+    return data ? sanitizeProvider(data as Provider) : null;
+  }
+
+  const store = loadLocalStore();
+  const found = (store.providers || []).find((p) => p.id === id);
+  return found ? sanitizeProvider(found) : null;
+}
+
+export async function createProvider(data: {
+  business_name: string;
+  owner_name: string;
+  phone: string;
+  email?: string;
+  password: string;
+  address?: string;
+  city?: string;
+  status?: ProviderStatus;
+}): Promise<Provider> {
+  const businessName = (data.business_name || "").trim();
+  const ownerName = (data.owner_name || "").trim();
+  const cleanPhone = (data.phone || "").replace(/[^0-9]/g, "");
+  const normalizedPhone = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : cleanPhone;
+  const email = (data.email || "").trim().toLowerCase();
+  const password = (data.password || "").trim();
+
+  if (!businessName) throw new Error("Business name is required.");
+  if (!ownerName) throw new Error("Owner name is required.");
+  if (normalizedPhone.length < 10) throw new Error("Please enter a valid 10-digit mobile number.");
+  if (password.length < 4) throw new Error("Password must be at least 4 characters.");
+  if (normalizedPhone === "7875732006") {
+    throw new Error("This phone number is reserved for the Thuso Super Admin account.");
+  }
+
+  const now = new Date().toISOString();
+  const id = `prov-${crypto.randomUUID().slice(0, 8)}`;
+  const hashedPassword = hashProviderPassword(password);
+
+  const newProvider: Provider = {
+    id,
+    business_name: businessName,
+    owner_name: ownerName,
+    phone: normalizedPhone,
+    email: email || undefined,
+    password: hashedPassword,
+    address: (data.address || "").trim() || undefined,
+    city: (data.city || "").trim() || undefined,
+    status: data.status || "pending",
+    is_super_admin: false,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const defaultSettings = makeDefaultProviderSettings(id, newProvider);
+  const supabase = getActiveSupabase();
+
+  if (supabase) {
+    const { data: existingList } = await supabase.from("providers").select("id, phone, email");
+    const duplicatePhone = (existingList || []).some(
+      (p: any) => String(p.phone || "").replace(/[^0-9]/g, "").slice(-10) === normalizedPhone
+    );
+    if (duplicatePhone) {
+      throw new Error("A tiffin provider with this mobile number already exists.");
+    }
+
+    const { error } = await supabase.from("providers").insert(newProvider);
+    if (error) {
+      throw new Error(`Failed to register provider: ${error.message}`);
+    }
+    await supabase.from("business_settings").insert(defaultSettings);
+    return sanitizeProvider(newProvider);
+  }
+
+  const store = loadLocalStore();
+  const duplicateLocal = (store.providers || []).some(
+    (p) => p.phone.replace(/[^0-9]/g, "").slice(-10) === normalizedPhone
+  );
+  if (duplicateLocal) {
+    throw new Error("A tiffin provider with this mobile number already exists.");
+  }
+
+  store.providers!.push(newProvider);
+  store.providerSettings![id] = defaultSettings;
+  saveLocalStore(store);
+  return sanitizeProvider(newProvider);
+}
+
+export async function updateProvider(
+  id: string,
+  updates: {
+    business_name?: string;
+    owner_name?: string;
+    phone?: string;
+    email?: string;
+    password?: string;
+    address?: string;
+    city?: string;
+    status?: ProviderStatus;
+    rejection_reason?: string | null;
+  }
+): Promise<Provider | null> {
+  if (
+    id === DEFAULT_PROVIDER_ID &&
+    (updates.status === "suspended" ||
+      updates.status === "rejected" ||
+      updates.status === "pending")
+  ) {
+    throw new Error("The primary Thuso Super Admin provider must remain active.");
+  }
+
+  const now = new Date().toISOString();
+  const cleanUpdates: Record<string, any> = { updated_at: now };
+  if (updates.business_name !== undefined) cleanUpdates.business_name = updates.business_name.trim();
+  if (updates.owner_name !== undefined) cleanUpdates.owner_name = updates.owner_name.trim();
+  if (updates.email !== undefined) cleanUpdates.email = updates.email.trim().toLowerCase() || null;
+  if (updates.address !== undefined) cleanUpdates.address = updates.address.trim() || null;
+  if (updates.city !== undefined) cleanUpdates.city = updates.city.trim() || null;
+  if (updates.status !== undefined) {
+    cleanUpdates.status = updates.status;
+    if (updates.status === "active") {
+      cleanUpdates.rejection_reason = null;
+    }
+  }
+  if (updates.rejection_reason !== undefined && updates.status !== "active") {
+    cleanUpdates.rejection_reason = updates.rejection_reason?.trim() || null;
+  }
+  if (updates.phone !== undefined) {
+    const cleanPhone = updates.phone.replace(/[^0-9]/g, "");
+    const normalized = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : cleanPhone;
+    if (normalized.length < 10) throw new Error("Please enter a valid 10-digit mobile number.");
+    cleanUpdates.phone = normalized;
+  }
+  if (updates.password && updates.password.trim()) {
+    if (updates.password.trim().length < 4) {
+      throw new Error("Password must be at least 4 characters.");
+    }
+    cleanUpdates.password = hashProviderPassword(updates.password.trim());
+  }
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("providers")
+      .update(cleanUpdates)
+      .eq("id", id)
+      .select()
+      .maybeSingle();
+    if (error) throw new Error(`Failed to update provider: ${error.message}`);
+    return data ? sanitizeProvider(data as Provider) : null;
+  }
+
+  const store = loadLocalStore();
+  const idx = (store.providers || []).findIndex((p) => p.id === id);
+  if (idx === -1) return null;
+  store.providers![idx] = {
+    ...store.providers![idx],
+    ...cleanUpdates,
+  };
+  saveLocalStore(store);
+  return sanitizeProvider(store.providers![idx]);
+}
+
+export async function deleteProvider(id: string): Promise<boolean> {
+  if (id === DEFAULT_PROVIDER_ID) {
+    throw new Error("The primary Thuso Super Admin provider cannot be deleted.");
+  }
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { data: pCusts } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("provider_id", id);
+    for (const c of pCusts || []) {
+      await deleteCustomer(c.id, id);
+    }
+    await supabase.from("business_settings").delete().eq("provider_id", id);
+    await supabase.from("holidays").delete().eq("provider_id", id);
+    const { error } = await supabase.from("providers").delete().eq("id", id);
+    if (error) throw new Error(`Failed to delete provider: ${error.message}`);
+    return true;
+  }
+
+  const store = loadLocalStore();
+  const prevLen = (store.providers || []).length;
+  const custIds = new Set(
+    store.customers
+      .filter((c) => (c.provider_id || DEFAULT_PROVIDER_ID) === id)
+      .map((c) => c.id)
+  );
+  store.providers = (store.providers || []).filter((p) => p.id !== id);
+  if (store.providerSettings) delete store.providerSettings[id];
+  store.customers = store.customers.filter((c) => !custIds.has(c.id));
+  store.subscriptions = store.subscriptions.filter((s) => !custIds.has(s.customer_id));
+  store.deliveryRecords = store.deliveryRecords.filter((d) => !custIds.has(d.customer_id));
+  store.invoices = store.invoices.filter((i) => !custIds.has(i.customer_id));
+  store.payments = store.payments.filter((p) => !custIds.has(p.customer_id));
+  store.notifications = store.notifications.filter((n) => !custIds.has(n.customer_id));
+  saveLocalStore(store);
+  return (store.providers || []).length < prevLen;
+}
+
+// ----------------------------------------------------------------------
+// BUSINESS SETTINGS (SCOPED PER PROVIDER)
+// ----------------------------------------------------------------------
+export async function getBusinessSettings(
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<BusinessSettings> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const supabase = getActiveSupabase();
   if (supabase) {
     const { data, error } = await supabase
       .from("business_settings")
       .select("*")
+      .eq("provider_id", targetProviderId)
       .limit(1)
       .maybeSingle();
 
@@ -175,24 +603,8 @@ export async function getBusinessSettings(): Promise<BusinessSettings> {
     }
 
     if (!data) {
-      const defaultSettings = {
-        id: crypto.randomUUID(),
-        business_name: "Thuso Tiffin Services",
-        tagline: "Fresh, Pure & Nutritious Homemade Meals Daily",
-        phone: "7875732006",
-        email: "care@thusotiffin.com",
-        address: "Pune, Maharashtra",
-        gst_number: "27AABCU9603R1ZM",
-        default_lunch_rate: 60.0,
-        default_dinner_rate: 60.0,
-        default_extra_rate: 70.0,
-        billing_cycle_day: 1,
-        due_days_after_issue: 7,
-        timezone: "Asia/Kolkata",
-        currency: "INR",
-        date_format: "DD MMM YYYY",
-        updated_at: new Date().toISOString(),
-      };
+      const provider = await getProviderById(targetProviderId);
+      const defaultSettings = makeDefaultProviderSettings(targetProviderId, provider);
       const { data: created, error: createErr } = await supabase
         .from("business_settings")
         .insert(defaultSettings)
@@ -200,7 +612,7 @@ export async function getBusinessSettings(): Promise<BusinessSettings> {
         .single();
       if (createErr) {
         console.error("Supabase error initializing business_settings:", createErr);
-        return defaultSettings as BusinessSettings;
+        return defaultSettings;
       }
       return created as BusinessSettings;
     }
@@ -208,17 +620,36 @@ export async function getBusinessSettings(): Promise<BusinessSettings> {
   }
 
   const store = loadLocalStore();
-  return store.settings;
+  if (!store.providerSettings) store.providerSettings = {};
+  if (!store.providerSettings[targetProviderId]) {
+    if (targetProviderId === DEFAULT_PROVIDER_ID) {
+      store.providerSettings[targetProviderId] = {
+        ...store.settings,
+        provider_id: DEFAULT_PROVIDER_ID,
+      };
+    } else {
+      const provider = (store.providers || []).find((p) => p.id === targetProviderId);
+      store.providerSettings[targetProviderId] = makeDefaultProviderSettings(
+        targetProviderId,
+        provider
+      );
+    }
+    saveLocalStore(store);
+  }
+  return store.providerSettings[targetProviderId];
 }
 
 export async function updateBusinessSettings(
-  updates: Partial<BusinessSettings>
+  updates: Partial<BusinessSettings>,
+  providerId: string = DEFAULT_PROVIDER_ID
 ): Promise<BusinessSettings> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const supabase = getActiveSupabase();
   if (supabase) {
-    const current = await getBusinessSettings();
+    const current = await getBusinessSettings(targetProviderId);
     const cleanUpdates = {
       ...updates,
+      provider_id: targetProviderId,
       updated_at: new Date().toISOString(),
     };
     delete (cleanUpdates as any).id;
@@ -238,13 +669,27 @@ export async function updateBusinessSettings(
   }
 
   const store = loadLocalStore();
-  store.settings = {
-    ...store.settings,
+  if (!store.providerSettings) store.providerSettings = {};
+  const current =
+    store.providerSettings[targetProviderId] ||
+    (targetProviderId === DEFAULT_PROVIDER_ID
+      ? store.settings
+      : makeDefaultProviderSettings(
+          targetProviderId,
+          (store.providers || []).find((p) => p.id === targetProviderId)
+        ));
+  const updated: BusinessSettings = {
+    ...current,
     ...updates,
+    provider_id: targetProviderId,
     updated_at: new Date().toISOString(),
   };
+  store.providerSettings[targetProviderId] = updated;
+  if (targetProviderId === DEFAULT_PROVIDER_ID) {
+    store.settings = updated;
+  }
   saveLocalStore(store);
-  return store.settings;
+  return updated;
 }
 
 // ----------------------------------------------------------------------
@@ -364,14 +809,18 @@ function formatCustomerRecord(c: any): Customer {
   } as Customer;
 }
 
-export async function getCustomers(filter?: {
-  status?: string;
-  query?: string;
-  type?: string;
-}): Promise<Customer[]> {
+export async function getCustomers(
+  filter?: {
+    status?: string;
+    query?: string;
+    type?: string;
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<Customer[]> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const supabase = getActiveSupabase();
   if (supabase) {
-    let q = supabase.from("customers").select("*");
+    let q = supabase.from("customers").select("*").eq("provider_id", targetProviderId);
     if (filter?.status && filter.status !== "all") {
       q = q.eq("status", filter.status);
     }
@@ -385,7 +834,8 @@ export async function getCustomers(filter?: {
     let list = (data || [])
       .filter(
         (c: any) =>
-          c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+          !String(c.customer_number || "").startsWith("WALKIN-CAT") &&
+          c.company !== "__SYSTEM_WALKIN__"
       )
       .map(formatCustomerRecord);
     if (filter?.type && filter.type !== "all") {
@@ -409,7 +859,10 @@ export async function getCustomers(filter?: {
   const store = loadLocalStore();
   let list = store.customers
     .filter(
-      (c) => c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+      (c) =>
+        (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId &&
+        !String(c.customer_number || "").startsWith("WALKIN-CAT") &&
+        c.company !== "__SYSTEM_WALKIN__"
     )
     .map(formatCustomerRecord);
   if (filter?.status && filter.status !== "all") {
@@ -433,45 +886,62 @@ export async function getCustomers(filter?: {
   return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
-export async function getCustomerById(id: string): Promise<Customer | null> {
+export async function getCustomerById(
+  id: string,
+  providerId?: string
+): Promise<Customer | null> {
   const supabase = getActiveSupabase();
   if (supabase) {
-    const { data, error } = await supabase
-      .from("customers")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    let q = supabase.from("customers").select("*").eq("id", id);
+    if (providerId) q = q.eq("provider_id", providerId);
+    const { data, error } = await q.maybeSingle();
 
     if (error) {
       console.error(`Supabase error in getCustomerById(${id}):`, error);
       throw new Error(`Failed to get customer: ${error.message}`);
     }
-    return formatCustomerRecord(data);
+    return data ? formatCustomerRecord(data) : null;
   }
 
   const store = loadLocalStore();
-  const found = store.customers.find((c) => c.id === id);
+  const found = store.customers.find(
+    (c) =>
+      c.id === id &&
+      (!providerId || (c.provider_id || DEFAULT_PROVIDER_ID) === providerId)
+  );
   return found ? formatCustomerRecord(found) : null;
 }
 
-export async function createCustomer(data: {
-  name: string;
-  phone: string;
-  email?: string;
-  address: string;
-  company?: string;
-  customer_type?: CustomerType;
-  contact_person?: string;
-  default_lunch_qty?: number;
-  default_dinner_qty?: number;
-  delivery_notes?: string;
-  plan_name?: string;
-  meals?: "lunch" | "dinner" | "both";
-  schedule?: "daily" | "weekdays" | "custom";
-  lunch_rate?: number;
-  dinner_rate?: number;
-  extra_meal_rate?: number;
-}): Promise<{ customer: Customer; subscription: Subscription }> {
+function getCustomerNumberPrefix(providerId: string): string {
+  if (!providerId || providerId === DEFAULT_PROVIDER_ID) return "THU";
+  const code = providerId.replace(/[^A-Za-z0-9]/g, "").slice(-4).toUpperCase();
+  return `P${code}`;
+}
+
+export async function createCustomer(
+  data: {
+    name: string;
+    phone: string;
+    email?: string;
+    address: string;
+    company?: string;
+    customer_type?: CustomerType;
+    contact_person?: string;
+    default_lunch_qty?: number;
+    default_dinner_qty?: number;
+    delivery_notes?: string;
+    plan_name?: string;
+    meals?: "lunch" | "dinner" | "both";
+    schedule?: "daily" | "weekdays" | "custom";
+    lunch_rate?: number;
+    dinner_rate?: number;
+    extra_meal_rate?: number;
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<{ customer: Customer; subscription: Subscription }> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const custPrefix = getCustomerNumberPrefix(targetProviderId);
+  const numRegex = new RegExp(`^${custPrefix}-(\\d+)$`);
   const now = new Date().toISOString();
   const todayStr = getTodayDateIST();
   const customerId = crypto.randomUUID();
@@ -508,10 +978,11 @@ export async function createCustomer(data: {
 
   const supabase = getActiveSupabase();
   if (supabase) {
-    // Determine next customer_number (e.g. THU-001)
+    // Determine next unique customer_number within this provider's prefix
     const { data: allCusts, error: fetchErr } = await supabase
       .from("customers")
-      .select("customer_number");
+      .select("customer_number")
+      .eq("provider_id", targetProviderId);
 
     if (fetchErr) {
       console.error("Supabase error reading customer numbers:", fetchErr);
@@ -519,7 +990,7 @@ export async function createCustomer(data: {
     }
 
     const maxNumber = (allCusts || []).reduce((max, c: any) => {
-      const match = c.customer_number?.match(/THU-(\d+)/);
+      const match = String(c.customer_number || "").match(numRegex);
       if (match) {
         const num = parseInt(match[1], 10);
         return num > max ? num : max;
@@ -527,10 +998,11 @@ export async function createCustomer(data: {
       return max;
     }, 0);
     const nextNum = maxNumber + 1;
-    const custNumber = `THU-${nextNum.toString().padStart(3, "0")}`;
+    const custNumber = `${custPrefix}-${nextNum.toString().padStart(3, "0")}`;
 
     const customerRow = {
       id: customerId,
+      provider_id: targetProviderId,
       customer_number: custNumber,
       name: data.name.trim(),
       phone: data.phone.trim(),
@@ -550,7 +1022,7 @@ export async function createCustomer(data: {
       throw new Error(`Failed to insert customer: ${custErr.message}`);
     }
 
-    const settings = await getBusinessSettings();
+    const settings = await getBusinessSettings(targetProviderId);
     const subscriptionRow = {
       id: subscriptionId,
       customer_id: customerId,
@@ -593,19 +1065,22 @@ export async function createCustomer(data: {
 
   // Local fallback
   const store = loadLocalStore();
-  const maxNumber = store.customers.reduce((max, c) => {
-    const match = c.customer_number?.match(/THU-(\d+)/);
-    if (match) {
-      const num = parseInt(match[1], 10);
-      return num > max ? num : max;
-    }
-    return max;
-  }, 0);
+  const maxNumber = store.customers
+    .filter((c) => (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId)
+    .reduce((max, c) => {
+      const match = String(c.customer_number || "").match(numRegex);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        return num > max ? num : max;
+      }
+      return max;
+    }, 0);
   const nextNum = maxNumber + 1;
-  const custNumber = `THU-${nextNum.toString().padStart(3, "0")}`;
+  const custNumber = `${custPrefix}-${nextNum.toString().padStart(3, "0")}`;
 
   const customer: Customer = {
     id: customerId,
+    provider_id: targetProviderId,
     customer_number: custNumber,
     name: data.name.trim(),
     phone: data.phone.trim(),
@@ -623,7 +1098,7 @@ export async function createCustomer(data: {
     updated_at: now,
   };
 
-  const settings = store.settings;
+  const settings = await getBusinessSettings(targetProviderId);
   const subscription: Subscription = {
     id: subscriptionId,
     customer_id: customerId,
@@ -655,7 +1130,8 @@ export async function createCustomer(data: {
 
 export async function updateCustomer(
   id: string,
-  updates: Partial<Customer>
+  updates: Partial<Customer>,
+  providerId?: string
 ): Promise<Customer | null> {
   const hasCorporateUpdate =
     updates.customer_type !== undefined ||
@@ -666,11 +1142,10 @@ export async function updateCustomer(
   const supabase = getActiveSupabase();
   if (supabase) {
     // Fetch raw record so we never accidentally strip <!--PWD:...--> or <!--CORP:...-->
-    const { data: rawCurrent } = await supabase
-      .from("customers")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    let rq = supabase.from("customers").select("*").eq("id", id);
+    if (providerId) rq = rq.eq("provider_id", providerId);
+    const { data: rawCurrent } = await rq.maybeSingle();
+    if (!rawCurrent) return null;
 
     const existingRawNotes = rawCurrent?.delivery_notes || "";
     const existingCorp = parseCorporateMeta(existingRawNotes);
@@ -747,7 +1222,11 @@ export async function updateCustomer(
   }
 
   const store = loadLocalStore();
-  const index = store.customers.findIndex((c) => c.id === id);
+  const index = store.customers.findIndex(
+    (c) =>
+      c.id === id &&
+      (!providerId || (c.provider_id || DEFAULT_PROVIDER_ID) === providerId)
+  );
   if (index === -1) return null;
 
   const existing = store.customers[index];
@@ -803,7 +1282,13 @@ export async function updateCustomer(
   return formatCustomerRecord(store.customers[index]);
 }
 
-export async function deleteCustomer(id: string): Promise<boolean> {
+export async function deleteCustomer(
+  id: string,
+  providerId?: string
+): Promise<boolean> {
+  const owner = await getCustomerById(id, providerId);
+  if (!owner) return false;
+
   const supabase = getActiveSupabase();
   if (supabase) {
     // 1. Delete associated payments
@@ -853,25 +1338,34 @@ export async function deleteCustomer(id: string): Promise<boolean> {
 // ----------------------------------------------------------------------
 // SUBSCRIPTIONS
 // ----------------------------------------------------------------------
-export async function getSubscriptions(): Promise<Subscription[]> {
+export async function getSubscriptions(
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<Subscription[]> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const supabase = getActiveSupabase();
   if (supabase) {
-    const { data, error } = await supabase
-      .from("subscriptions")
-      .select("*")
-      .order("created_at", { ascending: false });
+    const [{ data: custs }, { data, error }] = await Promise.all([
+      supabase.from("customers").select("id").eq("provider_id", targetProviderId),
+      supabase.from("subscriptions").select("*").order("created_at", { ascending: false }),
+    ]);
 
     if (error) {
       console.error("Supabase error in getSubscriptions:", error);
       throw new Error(`Failed to fetch subscriptions: ${error.message}`);
     }
-    return (data || []) as Subscription[];
+    const custIds = new Set((custs || []).map((c: any) => c.id));
+    return ((data || []) as Subscription[]).filter((s) => custIds.has(s.customer_id));
   }
 
   const store = loadLocalStore();
-  return [...store.subscriptions].sort((a, b) =>
-    (b.created_at || "").localeCompare(a.created_at || "")
+  const custIds = new Set(
+    store.customers
+      .filter((c) => (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId)
+      .map((c) => c.id)
   );
+  return store.subscriptions
+    .filter((s) => custIds.has(s.customer_id))
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 }
 
 export async function getSubscriptionByCustomerId(
@@ -1155,13 +1649,15 @@ function splitRegularAndExtraTiffins(
 
 export async function getDailyRegister(
   dateStr: string,
-  mealType: MealType
+  mealType: MealType,
+  providerId: string = DEFAULT_PROVIDER_ID
 ): Promise<{
   rows: DailyRegisterRow[];
   counts: Record<DeliveryStatus | "total" | "kitchenTotal", number>;
   mealDate: string;
   mealType: MealType;
 }> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const counts: Record<DeliveryStatus | "total" | "kitchenTotal", number> = {
     scheduled: 0,
     delivered: 0,
@@ -1188,6 +1684,7 @@ export async function getDailyRegister(
       supabase
         .from("customers")
         .select("*")
+        .eq("provider_id", targetProviderId)
         .eq("status", "active")
         .order("name", { ascending: true }),
       supabase
@@ -1281,7 +1778,13 @@ export async function getDailyRegister(
 
   // Local fallback
   const store = loadLocalStore();
-  const activeCustomers = store.customers.filter((c) => c.status === "active");
+  const activeCustomers = store.customers.filter(
+    (c) =>
+      (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId &&
+      c.status === "active" &&
+      !String(c.customer_number || "").startsWith("WALKIN-CAT") &&
+      c.company !== "__SYSTEM_WALKIN__"
+  );
 
   for (const rawCustomer of activeCustomers) {
     const customer = formatCustomerRecord(rawCustomer);
@@ -1360,7 +1863,14 @@ export async function updateDeliveryRecord(params: {
   price?: number;
   notes?: string;
   updatedBy?: string;
+  providerId?: string;
 }): Promise<DeliveryRecord> {
+  if (params.providerId) {
+    const owned = await getCustomerById(params.customerId, params.providerId);
+    if (!owned) {
+      throw new Error("Customer not found in your provider account.");
+    }
+  }
   const supabase = getActiveSupabase();
   if (supabase) {
     const dbStatus = toDbDeliveryStatus(params.status);
@@ -1503,6 +2013,7 @@ export async function saveDailyMarks(params: {
     notes?: string;
   }>;
   updatedBy?: string;
+  providerId?: string;
 }): Promise<{ savedCount: number }> {
   // Deduplicate marks by customerId (last mark wins)
   const dedupedMap = new Map<string, (typeof params.marks)[number]>();
@@ -1511,8 +2022,15 @@ export async function saveDailyMarks(params: {
       dedupedMap.set(m.customerId, m);
     }
   }
-  const uniqueMarks = Array.from(dedupedMap.values());
+  let uniqueMarks = Array.from(dedupedMap.values());
   if (uniqueMarks.length === 0) return { savedCount: 0 };
+
+  if (params.providerId) {
+    const providerCustomers = await getCustomers({ status: "all" }, params.providerId);
+    const allowedIds = new Set(providerCustomers.map((c) => c.id));
+    uniqueMarks = uniqueMarks.filter((m) => allowedIds.has(m.customerId));
+    if (uniqueMarks.length === 0) return { savedCount: 0 };
+  }
 
   const supabase = getActiveSupabase();
   if (supabase) {
@@ -1616,6 +2134,7 @@ export async function bulkUpdateDeliveries(params: {
   customerIds: string[];
   status: DeliveryStatus;
   updatedBy?: string;
+  providerId?: string;
 }): Promise<number> {
   const uniqueIds = Array.from(new Set(params.customerIds));
   const result = await saveDailyMarks({
@@ -1626,6 +2145,7 @@ export async function bulkUpdateDeliveries(params: {
       status: params.status,
     })),
     updatedBy: params.updatedBy,
+    providerId: params.providerId,
   });
   return result.savedCount;
 }
@@ -1695,9 +2215,11 @@ export async function getDeliveryLogs(params: {
   fromDate?: string;
   toDate?: string;
   meal?: "all" | MealType;
+  providerId?: string;
 }): Promise<DeliveryLogItem[]> {
   const mode = params.mode || "date";
   const mealFilter = params.meal || "all";
+  const targetProviderId = params.providerId || DEFAULT_PROVIDER_ID;
 
   if (mode === "date") {
     const targetDate = params.date || getTodayDateIST();
@@ -1709,7 +2231,7 @@ export async function getDeliveryLogs(params: {
           : ["lunch", "dinner"];
 
     const results = await Promise.all(
-      mealsToFetch.map((m) => getDailyRegister(targetDate, m))
+      mealsToFetch.map((m) => getDailyRegister(targetDate, m, targetProviderId))
     );
 
     const combinedMap = new Map<string, DeliveryLogItem>();
@@ -1763,6 +2285,7 @@ export async function getDeliveryLogs(params: {
     const dedupedRange = new Map<string, DeliveryLogItem>();
     for (const r of (data || []) as any[]) {
       if (!r.customer) continue;
+      if ((r.customer.provider_id || DEFAULT_PROVIDER_ID) !== targetProviderId) continue;
       const cleanCust = formatCustomerRecord(r.customer);
       const normStatus = fromDbDeliveryStatus(r.status);
       const normQty = isBillableDeliveryStatus(normStatus) ? Number(r.quantity) || 1 : 0;
@@ -1800,7 +2323,11 @@ export async function getDeliveryLogs(params: {
       return inRange && mealMatch;
     })
     .map((r) => {
-      const cust = store.customers.find((c) => c.id === r.customer_id);
+      const cust = store.customers.find(
+        (c) =>
+          c.id === r.customer_id &&
+          (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+      );
       if (!cust) return null;
       return {
         id: r.id,
@@ -1991,7 +2518,10 @@ export async function getCustomerLifetimeSummary(
       const isCat =
         inv.invoice_number?.startsWith("CAT-") ||
         inv.customer?.company === "Catering Client";
-      return Boolean(cleanCustPhone && cleanCustPhone.length >= 10 && isCat && invPhone === cleanCustPhone);
+      const sameProvider =
+        (inv.customer?.provider_id || DEFAULT_PROVIDER_ID) ===
+        (customer.provider_id || DEFAULT_PROVIDER_ID);
+      return Boolean(sameProvider && cleanCustPhone && cleanCustPhone.length >= 10 && isCat && invPhone === cleanCustPhone);
     });
   } else {
     const store = loadLocalStore();
@@ -2010,7 +2540,10 @@ export async function getCustomerLifetimeSummary(
         const isCat =
           inv.invoice_number?.startsWith("CAT-") ||
           inv.customer?.company === "Catering Client";
-        return Boolean(cleanCustPhone && cleanCustPhone.length >= 10 && isCat && invPhone === cleanCustPhone);
+        const sameProvider =
+          (inv.customer?.provider_id || DEFAULT_PROVIDER_ID) ===
+          (customer.provider_id || DEFAULT_PROVIDER_ID);
+        return Boolean(sameProvider && cleanCustPhone && cleanCustPhone.length >= 10 && isCat && invPhone === cleanCustPhone);
       })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
@@ -2253,10 +2786,13 @@ function formatInvoiceRecord(inv: any): Invoice {
   } as Invoice;
 }
 
-export async function getInvoices(filter?: {
-  customerId?: string;
-  status?: string;
-}): Promise<Invoice[]> {
+export async function getInvoices(
+  filter?: {
+    customerId?: string;
+    status?: string;
+  },
+  providerId?: string
+): Promise<Invoice[]> {
   const supabase = getActiveSupabase();
   if (supabase) {
     let q = supabase
@@ -2272,7 +2808,13 @@ export async function getInvoices(filter?: {
       console.error("Supabase error in getInvoices:", error);
       throw new Error(`Failed to fetch invoices: ${error.message}`);
     }
-    return ((data || []) as any[]).map(formatInvoiceRecord);
+    return ((data || []) as any[])
+      .filter(
+        (inv) =>
+          !providerId ||
+          (inv.customer?.provider_id || DEFAULT_PROVIDER_ID) === providerId
+      )
+      .map(formatInvoiceRecord);
   }
 
   const store = loadLocalStore();
@@ -2287,10 +2829,18 @@ export async function getInvoices(filter?: {
         customer: store.customers.find((c) => c.id === inv.customer_id),
       })
     )
+    .filter(
+      (inv) =>
+        !providerId ||
+        (inv.customer?.provider_id || DEFAULT_PROVIDER_ID) === providerId
+    )
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
-export async function getInvoiceById(id: string): Promise<Invoice | null> {
+export async function getInvoiceById(
+  id: string,
+  providerId?: string
+): Promise<Invoice | null> {
   const supabase = getActiveSupabase();
   if (supabase) {
     const { data, error } = await supabase
@@ -2303,15 +2853,26 @@ export async function getInvoiceById(id: string): Promise<Invoice | null> {
       console.error(`Supabase error in getInvoiceById(${id}):`, error);
       throw new Error(`Failed to get invoice: ${error.message}`);
     }
-    return data ? formatInvoiceRecord(data) : null;
+    if (!data) return null;
+    if (
+      providerId &&
+      ((data as any).customer?.provider_id || DEFAULT_PROVIDER_ID) !== providerId
+    ) {
+      return null;
+    }
+    return formatInvoiceRecord(data);
   }
 
   const store = loadLocalStore();
   const invoice = store.invoices.find((inv) => inv.id === id);
   if (!invoice) return null;
+  const cust = store.customers.find((c) => c.id === invoice.customer_id);
+  if (providerId && (cust?.provider_id || DEFAULT_PROVIDER_ID) !== providerId) {
+    return null;
+  }
   return formatInvoiceRecord({
     ...invoice,
-    customer: store.customers.find((c) => c.id === invoice.customer_id),
+    customer: cust,
   });
 }
 
@@ -2323,13 +2884,21 @@ function formatShortPeriodDate(isoDate: string): string {
   return `${parts[2]} ${months[mIdx] || parts[1]}`;
 }
 
-async function getOrCreateWalkinCateringAnchor(): Promise<Customer> {
+async function getOrCreateWalkinCateringAnchor(
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<Customer> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const anchorCode =
+    targetProviderId === DEFAULT_PROVIDER_ID
+      ? "WALKIN-CAT"
+      : `WALKIN-CAT-${targetProviderId.replace(/[^A-Za-z0-9]/g, "").slice(-6).toUpperCase()}`;
+
   const supabase = getActiveSupabase();
   if (supabase) {
     const { data: existing } = await supabase
       .from("customers")
       .select("*")
-      .eq("customer_number", "WALKIN-CAT")
+      .eq("customer_number", anchorCode)
       .maybeSingle();
     if (existing) return formatCustomerRecord(existing);
 
@@ -2337,7 +2906,8 @@ async function getOrCreateWalkinCateringAnchor(): Promise<Customer> {
     const todayStr = getTodayDateIST();
     const row = {
       id: crypto.randomUUID(),
-      customer_number: "WALKIN-CAT",
+      provider_id: targetProviderId,
+      customer_number: anchorCode,
       name: "Walk-in Catering Guest",
       phone: "0000000000",
       email: null,
@@ -2358,14 +2928,17 @@ async function getOrCreateWalkinCateringAnchor(): Promise<Customer> {
 
   const store = loadLocalStore();
   const existingLocal = store.customers.find(
-    (c) => c.customer_number === "WALKIN-CAT" || c.company === "__SYSTEM_WALKIN__"
+    (c) =>
+      c.customer_number === anchorCode &&
+      (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
   );
-  if (existingLocal) return existingLocal;
+  if (existingLocal) return formatCustomerRecord(existingLocal);
 
   const now = new Date().toISOString();
   const anchor: Customer = {
     id: crypto.randomUUID(),
-    customer_number: "WALKIN-CAT",
+    provider_id: targetProviderId,
+    customer_number: anchorCode,
     name: "Walk-in Catering Guest",
     phone: "0000000000",
     email: "",
@@ -2382,19 +2955,22 @@ async function getOrCreateWalkinCateringAnchor(): Promise<Customer> {
   return anchor;
 }
 
-async function resolveCateringCustomer(params: {
-  name: string;
-  phone: string;
-  address?: string;
-  mode?: "add_to_customers" | "bill_only";
-}): Promise<{ customer: Customer; isGuestOnly: boolean }> {
+async function resolveCateringCustomer(
+  params: {
+    name: string;
+    phone: string;
+    address?: string;
+    mode?: "add_to_customers" | "bill_only";
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<{ customer: Customer; isGuestOnly: boolean }> {
   const cleanName = params.name.trim();
   const cleanPhone = params.phone.trim();
   if (!cleanName) throw new Error("Customer name is required for Catering Bill.");
   if (!cleanPhone) throw new Error("Mobile number is required for Catering Bill.");
 
   const phoneDigits = cleanPhone.replace(/[^0-9]/g, "").slice(-10);
-  const existingCustomers = await getCustomers();
+  const existingCustomers = await getCustomers({ status: "all" }, providerId);
   const matched = existingCustomers.find((c) => {
     const cDigits = (c.phone || "").replace(/[^0-9]/g, "").slice(-10);
     return (
@@ -2407,59 +2983,69 @@ async function resolveCateringCustomer(params: {
   if (matched) return { customer: matched, isGuestOnly: false };
 
   if (params.mode === "add_to_customers") {
-    const created = await createCustomer({
-      name: cleanName,
-      phone: cleanPhone,
-      address: params.address?.trim() || "Pune – Maharashtra",
-      company: "Catering Client",
-      delivery_notes: "Added via Catering Billing",
-    });
+    const created = await createCustomer(
+      {
+        name: cleanName,
+        phone: cleanPhone,
+        address: params.address?.trim() || "Pune – Maharashtra",
+        company: "Catering Client",
+        delivery_notes: "Added via Catering Billing",
+      },
+      providerId
+    );
     return { customer: created.customer, isGuestOnly: false };
   }
 
   // Default / explicit "bill_only": do NOT add to Customer Section
-  const anchor = await getOrCreateWalkinCateringAnchor();
+  const anchor = await getOrCreateWalkinCateringAnchor(providerId);
   return { customer: anchor, isGuestOnly: true };
 }
 
-export async function generateInvoice(params: {
-  customerId?: string;
-  cateringCustomerName?: string;
-  cateringCustomerPhone?: string;
-  cateringAddress?: string;
-  cateringCustomerMode?: "existing" | "add_to_customers" | "bill_only";
-  billingMonth: string; // "YYYY-MM"
-  invoiceDate?: string; // Optional custom bill generation date "YYYY-MM-DD" (defaults to today IST)
-  mode?: "auto" | "quick" | "catering";
-  periodStart?: string; // "YYYY-MM-DD"
-  periodEnd?: string; // "YYYY-MM-DD"
-  quickLunchCount?: number;
-  quickLunchRate?: number;
-  quickDinnerCount?: number;
-  quickDinnerRate?: number;
-  quickExtraCount?: number;
-  quickExtraRate?: number;
-  quickTiffinLabel?: string;
-  orderType?: string;
-  discount?: number;
-  deliveryCharges?: number;
-  gstPercent?: number;
-  advancePaid?: number;
-  customItems?: Array<{ description: string; quantity: number; unit?: string; unit_price: number }>;
-  notes?: string;
-}): Promise<Invoice> {
+export async function generateInvoice(
+  params: {
+    customerId?: string;
+    cateringCustomerName?: string;
+    cateringCustomerPhone?: string;
+    cateringAddress?: string;
+    cateringCustomerMode?: "existing" | "add_to_customers" | "bill_only";
+    billingMonth: string; // "YYYY-MM"
+    invoiceDate?: string; // Optional custom bill generation date "YYYY-MM-DD" (defaults to today IST)
+    mode?: "auto" | "quick" | "catering";
+    periodStart?: string; // "YYYY-MM-DD"
+    periodEnd?: string; // "YYYY-MM-DD"
+    quickLunchCount?: number;
+    quickLunchRate?: number;
+    quickDinnerCount?: number;
+    quickDinnerRate?: number;
+    quickExtraCount?: number;
+    quickExtraRate?: number;
+    quickTiffinLabel?: string;
+    orderType?: string;
+    discount?: number;
+    deliveryCharges?: number;
+    gstPercent?: number;
+    advancePaid?: number;
+    customItems?: Array<{ description: string; quantity: number; unit?: string; unit_price: number }>;
+    notes?: string;
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<Invoice> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   let customer: Customer | null = null;
   let isGuestOnly = false;
 
   if (params.customerId) {
-    customer = await getCustomerById(params.customerId);
+    customer = await getCustomerById(params.customerId, targetProviderId);
   } else if (params.mode === "catering") {
-    const resolved = await resolveCateringCustomer({
-      name: params.cateringCustomerName || "",
-      phone: params.cateringCustomerPhone || "",
-      address: params.cateringAddress,
-      mode: params.cateringCustomerMode === "add_to_customers" ? "add_to_customers" : "bill_only",
-    });
+    const resolved = await resolveCateringCustomer(
+      {
+        name: params.cateringCustomerName || "",
+        phone: params.cateringCustomerPhone || "",
+        address: params.cateringAddress,
+        mode: params.cateringCustomerMode === "add_to_customers" ? "add_to_customers" : "bill_only",
+      },
+      targetProviderId
+    );
     customer = resolved.customer;
     isGuestOnly = resolved.isGuestOnly;
   }
@@ -2891,7 +3477,10 @@ export async function generateInvoice(params: {
 // ----------------------------------------------------------------------
 // PAYMENTS
 // ----------------------------------------------------------------------
-export async function getPayments(filter?: { customerId?: string }): Promise<Payment[]> {
+export async function getPayments(
+  filter?: { customerId?: string },
+  providerId?: string
+): Promise<Payment[]> {
   const supabase = getActiveSupabase();
   if (supabase) {
     let q = supabase
@@ -2906,7 +3495,16 @@ export async function getPayments(filter?: { customerId?: string }): Promise<Pay
       console.error("Supabase error in getPayments:", error);
       throw new Error(`Failed to fetch payments: ${error.message}`);
     }
-    return (data || []) as Payment[];
+    return ((data || []) as any[])
+      .filter(
+        (p) =>
+          !providerId ||
+          (p.customer?.provider_id || DEFAULT_PROVIDER_ID) === providerId
+      )
+      .map((p) => ({
+        ...p,
+        customer: p.customer ? formatCustomerRecord(p.customer) : p.customer,
+      })) as Payment[];
   }
 
   const store = loadLocalStore();
@@ -2919,17 +3517,33 @@ export async function getPayments(filter?: { customerId?: string }): Promise<Pay
       customer: store.customers.find((c) => c.id === p.customer_id),
       invoice: store.invoices.find((inv) => inv.id === p.invoice_id),
     }))
+    .filter(
+      (p) =>
+        !providerId ||
+        (p.customer?.provider_id || DEFAULT_PROVIDER_ID) === providerId
+    )
+    .map((p) => ({
+      ...p,
+      customer: p.customer ? formatCustomerRecord(p.customer) : p.customer,
+    }))
     .sort((a, b) => b.payment_date.localeCompare(a.payment_date));
 }
 
-export async function recordPayment(params: {
-  customerId: string;
-  invoiceId?: string;
-  amount: number;
-  paymentMethod: any;
-  transactionId?: string;
-  notes?: string;
-}): Promise<Payment> {
+export async function recordPayment(
+  params: {
+    customerId: string;
+    invoiceId?: string;
+    amount: number;
+    paymentMethod: any;
+    transactionId?: string;
+    notes?: string;
+  },
+  providerId?: string
+): Promise<Payment> {
+  if (providerId) {
+    const owned = await getCustomerById(params.customerId, providerId);
+    if (!owned) throw new Error("Customer not found in your provider account.");
+  }
   const paymentId = crypto.randomUUID();
   const receiptNum = `REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
   const now = new Date().toISOString();
@@ -3068,15 +3682,18 @@ export async function recordPayment(params: {
   return { ...payment, customer: store.customers.find((c) => c.id === params.customerId) };
 }
 
-export async function updateInvoicePaymentStatus(params: {
-  invoiceId: string;
-  status: "paid" | "partially_paid" | "issued" | "overdue" | "cancelled";
-  amount?: number;
-  paymentMethod?: string;
-  transactionId?: string;
-  notes?: string;
-}): Promise<Invoice | null> {
-  const existing = await getInvoiceById(params.invoiceId);
+export async function updateInvoicePaymentStatus(
+  params: {
+    invoiceId: string;
+    status: "paid" | "partially_paid" | "issued" | "overdue" | "cancelled";
+    amount?: number;
+    paymentMethod?: string;
+    transactionId?: string;
+    notes?: string;
+  },
+  providerId?: string
+): Promise<Invoice | null> {
+  const existing = await getInvoiceById(params.invoiceId, providerId);
   if (!existing) return null;
 
   const balanceDue = Number(existing.balance_due || 0);
@@ -3161,26 +3778,33 @@ export async function updateInvoicePaymentStatus(params: {
   return getInvoiceById(existing.id);
 }
 
-export async function updateInvoiceDetails(params: {
-  invoiceId: string;
-  items?: Array<{
-    description: string;
-    quantity: number;
-    unit?: string;
-    unit_price: number;
-    meal_type?: string;
-  }>;
-  discount?: number;
-  deliveryCharges?: number;
-  gstPercent?: number;
-  totalAmount?: number;
-  status?: "paid" | "partially_paid" | "issued" | "overdue" | "cancelled";
-  paidAmount?: number;
-  paymentMethod?: string;
-  invoiceDate?: string;
-  dueDate?: string;
-  notes?: string;
-}): Promise<Invoice | null> {
+export async function updateInvoiceDetails(
+  params: {
+    invoiceId: string;
+    items?: Array<{
+      description: string;
+      quantity: number;
+      unit?: string;
+      unit_price: number;
+      meal_type?: string;
+    }>;
+    discount?: number;
+    deliveryCharges?: number;
+    gstPercent?: number;
+    totalAmount?: number;
+    status?: "paid" | "partially_paid" | "issued" | "overdue" | "cancelled";
+    paidAmount?: number;
+    paymentMethod?: string;
+    invoiceDate?: string;
+    dueDate?: string;
+    notes?: string;
+  },
+  providerId?: string
+): Promise<Invoice | null> {
+  if (providerId) {
+    const ownedInv = await getInvoiceById(params.invoiceId, providerId);
+    if (!ownedInv) return null;
+  }
   const supabase = getActiveSupabase();
   const now = new Date().toISOString();
 
@@ -3484,7 +4108,14 @@ export async function updateInvoiceDetails(params: {
   return getInvoiceById(params.invoiceId);
 }
 
-export async function deleteInvoiceById(invoiceId: string): Promise<boolean> {
+export async function deleteInvoiceById(
+  invoiceId: string,
+  providerId?: string
+): Promise<boolean> {
+  if (providerId) {
+    const owned = await getInvoiceById(invoiceId, providerId);
+    if (!owned) return false;
+  }
   const supabase = getActiveSupabase();
   if (supabase) {
     // Delete any payments strictly tied to this invoice so reports and ledger stay clean
@@ -3627,7 +4258,10 @@ async function logAudit(params: {
 // ----------------------------------------------------------------------
 // DASHBOARD & REPORTS AGGREGATION
 // ----------------------------------------------------------------------
-export async function getAdminDashboardStats() {
+export async function getAdminDashboardStats(
+  providerId: string = DEFAULT_PROVIDER_ID
+) {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const todayStr = getTodayDateIST();
   const currentMonth = todayStr.slice(0, 7);
 
@@ -3640,11 +4274,14 @@ export async function getAdminDashboardStats() {
       { data: rawPendingInvoices },
       { data: recentPayments },
     ] = await Promise.all([
-      supabase.from("customers").select("id, status, join_date, company, customer_number"),
+      supabase
+        .from("customers")
+        .select("id, provider_id, status, join_date, company, customer_number")
+        .eq("provider_id", targetProviderId),
       supabase.from("delivery_records").select("*").eq("delivery_date", todayStr),
       supabase
         .from("invoices")
-        .select("total_amount, paid_amount, balance_due, status")
+        .select("customer_id, total_amount, paid_amount, balance_due, status")
         .eq("billing_month", currentMonth),
       supabase
         .from("invoices")
@@ -3656,7 +4293,7 @@ export async function getAdminDashboardStats() {
         .from("payments")
         .select("*, customer:customers(*)")
         .order("payment_date", { ascending: false })
-        .limit(5),
+        .limit(50),
     ]);
 
     if (cErr) {
@@ -3664,8 +4301,11 @@ export async function getAdminDashboardStats() {
       throw new Error(`Failed to load customer statistics: ${cErr.message}`);
     }
 
+    const providerCustomerIdSet = new Set((allCusts || []).map((c: any) => c.id));
     const customers = (allCusts || []).filter(
-      (c: any) => c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+      (c: any) =>
+        !String(c.customer_number || "").startsWith("WALKIN-CAT") &&
+        c.company !== "__SYSTEM_WALKIN__"
     );
     const totalCustomers = customers.length;
     const activeCustomers = customers.filter((c: any) => c.status === "active").length;
@@ -3678,10 +4318,12 @@ export async function getAdminDashboardStats() {
       throw new Error(`Failed to load delivery statistics: ${dErr.message}`);
     }
 
-    const deliveries = (todayDeliveries || []).map((r: any) => ({
-      ...r,
-      status: fromDbDeliveryStatus(r.status),
-    }));
+    const deliveries = (todayDeliveries || [])
+      .filter((r: any) => providerCustomerIdSet.has(r.customer_id))
+      .map((r: any) => ({
+        ...r,
+        status: fromDbDeliveryStatus(r.status),
+      }));
     const lunchDelivered = deliveries
       .filter((r: any) => r.meal_type === "lunch" && isBillableDeliveryStatus(r.status))
       .reduce((sum: number, r: any) => sum + Math.max(1, Number(r.quantity) || 1), 0);
@@ -3700,18 +4342,25 @@ export async function getAdminDashboardStats() {
 
     const totalMealsDeliveredToday = lunchDelivered + dinnerDelivered;
 
-    const invoices = (monthInvoices || []).filter((inv: any) => inv.status !== "cancelled");
+    const invoices = (monthInvoices || []).filter(
+      (inv: any) => providerCustomerIdSet.has(inv.customer_id) && inv.status !== "cancelled"
+    );
     const monthlyRevenue = invoices.reduce((sum: number, inv: any) => sum + Number(inv.total_amount || 0), 0);
     const collectedPayments = invoices.reduce((sum: number, inv: any) => sum + Number(inv.paid_amount || 0), 0);
     const pendingDues = invoices.reduce((sum: number, inv: any) => sum + Number(inv.balance_due || 0), 0);
 
     const pendingInvoices = ((rawPendingInvoices || []) as any[])
+      .filter((inv) => providerCustomerIdSet.has(inv.customer_id))
       .map(formatInvoiceRecord)
       .filter((inv) => Number(inv.balance_due || 0) > 0 && inv.status !== "cancelled");
     const totalPendingDues = pendingInvoices.reduce(
       (sum, inv) => sum + Number(inv.balance_due || 0),
       0
     );
+
+    const scopedRecentPayments = (recentPayments || [])
+      .filter((p: any) => providerCustomerIdSet.has(p.customer_id))
+      .slice(0, 5);
 
     return {
       totalCustomers,
@@ -3728,14 +4377,20 @@ export async function getAdminDashboardStats() {
       totalPendingDues,
       pendingPaymentsCount: pendingInvoices.length,
       pendingInvoices,
-      recentPayments: recentPayments || [],
+      recentPayments: scopedRecentPayments,
     };
   }
 
   // Local fallback
   const store = loadLocalStore();
-  const visibleLocalCustomers = store.customers.filter(
-    (c) => c.customer_number !== "WALKIN-CAT" && c.company !== "__SYSTEM_WALKIN__"
+  const providerCustomers = store.customers.filter(
+    (c) => (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+  );
+  const providerCustIdSet = new Set(providerCustomers.map((c) => c.id));
+  const visibleLocalCustomers = providerCustomers.filter(
+    (c) =>
+      !String(c.customer_number || "").startsWith("WALKIN-CAT") &&
+      c.company !== "__SYSTEM_WALKIN__"
   );
   const totalCustomers = visibleLocalCustomers.length;
   const activeCustomers = visibleLocalCustomers.filter((c) => c.status === "active").length;
@@ -3743,7 +4398,9 @@ export async function getAdminDashboardStats() {
     (c) => c.join_date && c.join_date.startsWith(currentMonth)
   ).length;
 
-  const todayDeliveries = store.deliveryRecords.filter((r) => r.delivery_date === todayStr);
+  const todayDeliveries = store.deliveryRecords.filter(
+    (r) => r.delivery_date === todayStr && providerCustIdSet.has(r.customer_id)
+  );
   const lunchDelivered = todayDeliveries
     .filter(
       (r) => r.meal_type === "lunch" && (r.status === "delivered" || r.status === "ordered" || r.status === "extra")
@@ -3765,14 +4422,22 @@ export async function getAdminDashboardStats() {
   const totalMealsDeliveredToday = lunchDelivered + dinnerDelivered;
 
   const novInvoices = store.invoices.filter(
-    (inv) => inv.billing_month === currentMonth && inv.status !== "cancelled"
+    (inv) =>
+      providerCustIdSet.has(inv.customer_id) &&
+      inv.billing_month === currentMonth &&
+      inv.status !== "cancelled"
   );
   const monthlyRevenue = novInvoices.reduce((sum, inv) => sum + inv.total_amount, 0);
   const collectedPayments = novInvoices.reduce((sum, inv) => sum + inv.paid_amount, 0);
   const pendingDues = novInvoices.reduce((sum, inv) => sum + inv.balance_due, 0);
 
   const pendingInvoices = store.invoices
-    .filter((inv) => Number(inv.balance_due || 0) > 0 && inv.status !== "cancelled")
+    .filter(
+      (inv) =>
+        providerCustIdSet.has(inv.customer_id) &&
+        Number(inv.balance_due || 0) > 0 &&
+        inv.status !== "cancelled"
+    )
     .map((inv) =>
       formatInvoiceRecord({
         ...inv,
@@ -3786,6 +4451,7 @@ export async function getAdminDashboardStats() {
   );
 
   const recentPayments = store.payments
+    .filter((p) => providerCustIdSet.has(p.customer_id))
     .slice(-5)
     .reverse()
     .map((p) => ({
@@ -3827,7 +4493,11 @@ function formatMonthLabelSafe(monthKey: string): string {
 /**
  * Computes real-time business statement for a given YYYY-MM month plus recent months overview.
  */
-export async function getMonthlyBusinessReport(targetMonth?: string) {
+export async function getMonthlyBusinessReport(
+  targetMonth?: string,
+  providerId: string = DEFAULT_PROVIDER_ID
+) {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const todayStr = getTodayDateIST();
   const currentMonth = todayStr.slice(0, 7);
   const monthKey =
@@ -3886,34 +4556,55 @@ export async function getMonthlyBusinessReport(targetMonth?: string) {
     if (iRes.error) throw new Error(`Failed to load invoices: ${iRes.error.message}`);
     if (pRes.error) throw new Error(`Failed to load payments: ${pRes.error.message}`);
 
-    allCustomers = ((cRes.data || []) as any[]).map(formatCustomerRecord);
-    allSubs = (sRes.data || []) as Subscription[];
-    allDeliveries = ((deliveryRows || []) as DeliveryRecord[]).map((r) => ({
-      ...r,
-      status: fromDbDeliveryStatus(r.status),
-    }));
-    allInvoices = ((iRes.data || []) as any[]).map(formatInvoiceRecord);
-    allPayments = ((pRes.data || []) as any[]).map((p) => ({
-      ...p,
-      customer: p.customer ? formatCustomerRecord(p.customer) : p.customer,
-    }));
+    allCustomers = ((cRes.data || []) as any[])
+      .filter((c) => (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId)
+      .map(formatCustomerRecord);
+    const allowedCustIds = new Set(allCustomers.map((c) => c.id));
+    allSubs = ((sRes.data || []) as Subscription[]).filter((s) =>
+      allowedCustIds.has(s.customer_id)
+    );
+    allDeliveries = ((deliveryRows || []) as DeliveryRecord[])
+      .filter((r) => allowedCustIds.has(r.customer_id))
+      .map((r) => ({
+        ...r,
+        status: fromDbDeliveryStatus(r.status),
+      }));
+    allInvoices = ((iRes.data || []) as any[])
+      .filter((inv) => allowedCustIds.has(inv.customer_id))
+      .map(formatInvoiceRecord);
+    allPayments = ((pRes.data || []) as any[])
+      .filter((p) => allowedCustIds.has(p.customer_id))
+      .map((p) => ({
+        ...p,
+        customer: p.customer ? formatCustomerRecord(p.customer) : p.customer,
+      }));
   } else {
     const store = loadLocalStore();
-    allCustomers = store.customers.map(formatCustomerRecord);
-    allSubs = store.subscriptions;
+    allCustomers = store.customers
+      .filter((c) => (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId)
+      .map(formatCustomerRecord);
+    const allowedCustIds = new Set(allCustomers.map((c) => c.id));
+    allSubs = store.subscriptions.filter((s) => allowedCustIds.has(s.customer_id));
     allDeliveries = store.deliveryRecords.filter(
-      (r) => r.delivery_date >= rangeStart && r.delivery_date <= rangeEnd
+      (r) =>
+        allowedCustIds.has(r.customer_id) &&
+        r.delivery_date >= rangeStart &&
+        r.delivery_date <= rangeEnd
     );
-    allInvoices = store.invoices.map((inv) =>
-      formatInvoiceRecord({
-        ...inv,
-        customer: store.customers.find((c) => c.id === inv.customer_id),
-      })
-    );
-    allPayments = store.payments.map((p) => ({
-      ...p,
-      customer: store.customers.find((c) => c.id === p.customer_id),
-    }));
+    allInvoices = store.invoices
+      .filter((inv) => allowedCustIds.has(inv.customer_id))
+      .map((inv) =>
+        formatInvoiceRecord({
+          ...inv,
+          customer: store.customers.find((c) => c.id === inv.customer_id),
+        })
+      );
+    allPayments = store.payments
+      .filter((p) => allowedCustIds.has(p.customer_id))
+      .map((p) => ({
+        ...p,
+        customer: store.customers.find((c) => c.id === p.customer_id),
+      }));
   }
 
   const custMap = new Map<string, Customer>();
@@ -4352,7 +5043,10 @@ function toCateringOrderRecord(rawInv: any): CateringOrderRecord {
   };
 }
 
-export async function getCateringOrders(): Promise<CateringOrderRecord[]> {
+export async function getCateringOrders(
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<CateringOrderRecord[]> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const supabase = getActiveSupabase();
   let rawInvoices: any[] = [];
 
@@ -4366,13 +5060,21 @@ export async function getCateringOrders(): Promise<CateringOrderRecord[]> {
       console.error("Supabase error in getCateringOrders:", error);
       throw new Error(`Failed to load catering orders: ${error.message}`);
     }
-    rawInvoices = data || [];
+    rawInvoices = (data || []).filter(
+      (inv: any) =>
+        (inv.customer?.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+    );
   } else {
     const store = loadLocalStore();
-    rawInvoices = store.invoices.map((inv) => ({
-      ...inv,
-      customer: store.customers.find((c) => c.id === inv.customer_id),
-    }));
+    rawInvoices = store.invoices
+      .map((inv) => ({
+        ...inv,
+        customer: store.customers.find((c) => c.id === inv.customer_id),
+      }))
+      .filter(
+        (inv) =>
+          (inv.customer?.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+      );
   }
 
   return rawInvoices
@@ -4393,24 +5095,27 @@ export async function getCateringOrders(): Promise<CateringOrderRecord[]> {
     );
 }
 
-export async function createCateringOrder(params: {
-  customerId?: string;
-  cateringCustomerMode?: "existing" | "add_to_customers" | "bill_only";
-  customerName: string;
-  customerPhone: string;
-  venue?: string;
-  eventDate: string;
-  eventTime?: string;
-  guestCount?: number;
-  stage?: CateringOrderStage;
-  items: Array<{ description: string; quantity: number; unit?: string; unit_price: number }>;
-  discount?: number;
-  deliveryCharges?: number;
-  gstPercent?: number;
-  advancePaid?: number;
-  invoiceDate?: string;
-  notes?: string;
-}): Promise<CateringOrderRecord> {
+export async function createCateringOrder(
+  params: {
+    customerId?: string;
+    cateringCustomerMode?: "existing" | "add_to_customers" | "bill_only";
+    customerName: string;
+    customerPhone: string;
+    venue?: string;
+    eventDate: string;
+    eventTime?: string;
+    guestCount?: number;
+    stage?: CateringOrderStage;
+    items: Array<{ description: string; quantity: number; unit?: string; unit_price: number }>;
+    discount?: number;
+    deliveryCharges?: number;
+    gstPercent?: number;
+    advancePaid?: number;
+    invoiceDate?: string;
+    notes?: string;
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<CateringOrderRecord> {
   const eventDate = params.eventDate || getTodayDateIST();
   const meta: CateringMeta = {
     eventDate,
@@ -4428,25 +5133,28 @@ export async function createCateringOrder(params: {
 
   const encodedNotes = buildNotesWithCateringMeta(humanNote, meta);
 
-  const inv = await generateInvoice({
-    customerId: params.customerId,
-    cateringCustomerMode: params.cateringCustomerMode,
-    mode: "catering",
-    cateringCustomerName: params.customerName,
-    cateringCustomerPhone: params.customerPhone,
-    cateringAddress: meta.venue,
-    billingMonth: eventDate.slice(0, 7),
-    invoiceDate: params.invoiceDate,
-    periodStart: eventDate,
-    periodEnd: eventDate,
-    orderType: "Catering Order",
-    discount: Number(params.discount) || 0,
-    deliveryCharges: Number(params.deliveryCharges) || 0,
-    gstPercent: Number(params.gstPercent) || 0,
-    advancePaid: Number(params.advancePaid) || 0,
-    customItems: params.items,
-    notes: encodedNotes,
-  });
+  const inv = await generateInvoice(
+    {
+      customerId: params.customerId,
+      cateringCustomerMode: params.cateringCustomerMode,
+      mode: "catering",
+      cateringCustomerName: params.customerName,
+      cateringCustomerPhone: params.customerPhone,
+      cateringAddress: meta.venue,
+      billingMonth: eventDate.slice(0, 7),
+      invoiceDate: params.invoiceDate,
+      periodStart: eventDate,
+      periodEnd: eventDate,
+      orderType: "Catering Order",
+      discount: Number(params.discount) || 0,
+      deliveryCharges: Number(params.deliveryCharges) || 0,
+      gstPercent: Number(params.gstPercent) || 0,
+      advancePaid: Number(params.advancePaid) || 0,
+      customItems: params.items,
+      notes: encodedNotes,
+    },
+    providerId
+  );
 
   // Also record advance payment entry in payments ledger if advancePaid > 0
   if (Number(params.advancePaid) > 0) {
@@ -4486,8 +5194,13 @@ export async function updateCateringOrder(
     venue?: string;
     guestCount?: number;
     notes?: string;
-  }
+  },
+  providerId?: string
 ): Promise<CateringOrderRecord | null> {
+  if (providerId) {
+    const owned = await getInvoiceById(invoiceId, providerId);
+    if (!owned) return null;
+  }
   const supabase = getActiveSupabase();
   if (supabase) {
     const { data: rawInv, error: fetchErr } = await supabase
@@ -4583,7 +5296,14 @@ export async function updateCateringOrder(
   });
 }
 
-export async function deleteCateringOrder(invoiceId: string): Promise<boolean> {
+export async function deleteCateringOrder(
+  invoiceId: string,
+  providerId?: string
+): Promise<boolean> {
+  if (providerId) {
+    const owned = await getInvoiceById(invoiceId, providerId);
+    if (!owned) return false;
+  }
   const supabase = getActiveSupabase();
   if (supabase) {
     await supabase.from("payments").update({ invoice_id: null }).eq("invoice_id", invoiceId);
@@ -4613,29 +5333,97 @@ export async function validateLogin(
   session?: {
     userId: string;
     role: "admin" | "customer";
+    isSuperAdmin?: boolean;
+    providerId: string;
+    businessName?: string;
     phone: string;
     name: string;
     customerId?: string;
   };
 }> {
   const cleanPhone = phone.replace(/[^0-9]/g, "");
+  const normalized10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : cleanPhone;
+  const supabase = getActiveSupabase();
 
-  // 1. Business / Admin Login check (Mobile: 7875732006, Password: yasht007)
-  if (cleanPhone === "7875732006" && password === "yasht007") {
+  // 1. Primary Thuso Super Admin Login check (Mobile: 7875732006)
+  if (normalized10 === "7875732006" && password === "yasht007") {
     return {
       success: true,
       session: {
         userId: "admin-01",
         role: "admin",
+        isSuperAdmin: true,
+        providerId: DEFAULT_PROVIDER_ID,
+        businessName: "Thuso – Rakhi's Kitchen",
         phone: "7875732006",
-        name: "Thuso Admin (Rakhi's Kitchen)",
+        name: "Chef Rakhi (Super Admin)",
       },
     };
   }
 
-  // 2. Customer Login check
-  let customer: Customer | null = null;
-  const supabase = getActiveSupabase();
+  // 2. Tiffin Service Provider Admin Login check (match by 10-digit phone or email)
+  let providersList: Provider[] = [];
+  if (supabase) {
+    const { data: provData, error: provErr } = await supabase.from("providers").select("*");
+    if (!provErr && Array.isArray(provData)) {
+      providersList = provData as Provider[];
+    }
+  } else {
+    const store = loadLocalStore();
+    providersList = store.providers || [];
+  }
+
+  const trimmedInputLower = phone.trim().toLowerCase();
+  const matchedProvider = providersList.find((p) => {
+    if (p.id === DEFAULT_PROVIDER_ID) return false;
+    const pDigits = String(p.phone || "").replace(/[^0-9]/g, "");
+    const p10 = pDigits.length >= 10 ? pDigits.slice(-10) : pDigits;
+    if (normalized10.length >= 10 && p10 === normalized10) return true;
+    if (trimmedInputLower.includes("@") && p.email && p.email.toLowerCase() === trimmedInputLower) {
+      return true;
+    }
+    return false;
+  });
+
+  if (matchedProvider && verifyProviderPassword(password, matchedProvider.password)) {
+    if (matchedProvider.status === "pending") {
+      return {
+        success: false,
+        error:
+          "Your provider account is awaiting Super Admin approval. You can sign in once Thuso approves your request.",
+      };
+    }
+    if (matchedProvider.status === "rejected") {
+      const reasonText = matchedProvider.rejection_reason
+        ? ` Reason: ${matchedProvider.rejection_reason}`
+        : "";
+      return {
+        success: false,
+        error: `Your provider registration was rejected by the Super Admin.${reasonText}`,
+      };
+    }
+    if (matchedProvider.status === "suspended") {
+      return {
+        success: false,
+        error: "Your provider account has been suspended. Please contact Thuso support.",
+      };
+    }
+    return {
+      success: true,
+      session: {
+        userId: matchedProvider.id,
+        role: "admin",
+        isSuperAdmin: false,
+        providerId: matchedProvider.id,
+        businessName: matchedProvider.business_name,
+        phone: matchedProvider.phone,
+        name: matchedProvider.owner_name,
+      },
+    };
+  }
+
+  // 3. Customer Login check (across all providers)
+  let matchingCustomers: Customer[] = [];
 
   if (supabase) {
     const { data: customers, error } = await supabase.from("customers").select("*");
@@ -4644,63 +5432,80 @@ export async function validateLogin(
       throw new Error(`Authentication error: ${error.message}`);
     }
 
-    customer =
-      (customers || []).find((c: any) => {
-        const cPhone = (c.phone || "").replace(/[^0-9]/g, "");
-        return (
-          cPhone === cleanPhone ||
-          (cleanPhone.length >= 10 && cPhone.slice(-10) === cleanPhone.slice(-10))
-        );
-      }) as Customer | null;
+    matchingCustomers = (customers || []).filter((c: any) => {
+      const cPhone = (c.phone || "").replace(/[^0-9]/g, "");
+      return (
+        cPhone === cleanPhone ||
+        (cleanPhone.length >= 10 && cPhone.slice(-10) === cleanPhone.slice(-10))
+      );
+    }) as Customer[];
   } else {
     const store = loadLocalStore();
-    customer =
-      store.customers.find((c) => {
-        const cPhone = c.phone.replace(/[^0-9]/g, "");
-        return (
-          cPhone === cleanPhone ||
-          (cleanPhone.length >= 10 && cPhone.slice(-10) === cleanPhone.slice(-10))
-        );
-      }) || null;
+    matchingCustomers = store.customers.filter((c) => {
+      const cPhone = c.phone.replace(/[^0-9]/g, "");
+      return (
+        cPhone === cleanPhone ||
+        (cleanPhone.length >= 10 && cPhone.slice(-10) === cleanPhone.slice(-10))
+      );
+    });
   }
 
-  if (!customer) {
+  if (matchingCustomers.length === 0) {
+    if (matchedProvider) {
+      return {
+        success: false,
+        error: "Incorrect password for your provider account.",
+      };
+    }
     return {
       success: false,
-      error: "No account found with this phone number. Please check or contact Thuso Kitchen.",
+      error: "No account found with this phone number. Please check or contact your tiffin provider.",
     };
   }
 
-  // Extract saved custom password from customer.password or embedded delivery_notes tag
-  let expectedPassword = customer.phone.replace(/[^0-9]/g, "").slice(-10) || "123456";
-  if ((customer as any).password) {
-    expectedPassword = (customer as any).password;
-  } else if (customer.delivery_notes && customer.delivery_notes.includes("<!--PWD:")) {
-    const match = customer.delivery_notes.match(/<!--PWD:(.*?)-->/);
-    if (match && match[1]) {
-      expectedPassword = match[1];
+  // Try matching password against all customer records for this phone number
+  let authedCustomer: Customer | null = null;
+  for (const candidate of matchingCustomers) {
+    let expectedPassword = candidate.phone.replace(/[^0-9]/g, "").slice(-10) || "123456";
+    if ((candidate as any).password) {
+      expectedPassword = (candidate as any).password;
+    } else if (candidate.delivery_notes && candidate.delivery_notes.includes("<!--PWD:")) {
+      const match = candidate.delivery_notes.match(/<!--PWD:(.*?)-->/);
+      if (match && match[1]) {
+        expectedPassword = match[1];
+      }
+    }
+
+    if (
+      password === expectedPassword ||
+      password === candidate.phone.replace(/[^0-9]/g, "") ||
+      password === candidate.phone.replace(/[^0-9]/g, "").slice(-10)
+    ) {
+      authedCustomer = candidate;
+      break;
     }
   }
 
-  if (
-    password !== expectedPassword &&
-    password !== customer.phone.replace(/[^0-9]/g, "") &&
-    password !== customer.phone.replace(/[^0-9]/g, "").slice(-10)
-  ) {
+  if (!authedCustomer) {
     return {
       success: false,
       error: "Incorrect password. If this is your first time, try your 10-digit mobile number.",
     };
   }
 
+  const custProviderId = authedCustomer.provider_id || DEFAULT_PROVIDER_ID;
+  const prov = providersList.find((p) => p.id === custProviderId);
+
   return {
     success: true,
     session: {
-      userId: customer.id,
+      userId: authedCustomer.id,
       role: "customer",
-      phone: customer.phone,
-      name: customer.name,
-      customerId: customer.id,
+      providerId: custProviderId,
+      businessName: prov?.business_name,
+      phone: authedCustomer.phone,
+      name: authedCustomer.name,
+      customerId: authedCustomer.id,
     },
   };
 }

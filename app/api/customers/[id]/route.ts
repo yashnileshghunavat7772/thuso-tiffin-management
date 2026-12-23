@@ -9,6 +9,7 @@ import {
   getCustomerLifetimeSummary,
 } from "@/lib/data/store";
 import { getTodayDateIST } from "@/lib/utils";
+import { getSessionFromRequest, getProviderIdFromSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,15 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionFromRequest(request);
+    // Admins can only inspect customers inside their own provider workspace
+    const scopedProviderId =
+      session?.role === "admin" ? getProviderIdFromSession(session) : undefined;
+    const ownedCheck = await getCustomerById(params.id, scopedProviderId);
+    if (!ownedCheck) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const includeCalendar = searchParams.get("calendar") === "true";
     const includeHistory = searchParams.get("history") !== "false";
@@ -72,6 +82,13 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionFromRequest(request);
+    const providerId = getProviderIdFromSession(session);
+    const owned = await getCustomerById(params.id, providerId);
+    if (!owned) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
+
     const body = await request.json();
 
     // Support updating subscription rates/plan via { subscription: {...} }
@@ -79,9 +96,9 @@ export async function PATCH(
       const updatedSub = await upsertCustomerSubscription(params.id, body.subscription);
       const { subscription: _ignored, ...customerFields } = body;
 
-      let updatedCustomer = await getCustomerById(params.id);
+      let updatedCustomer = await getCustomerById(params.id, providerId);
       if (Object.keys(customerFields).length > 0) {
-        updatedCustomer = await updateCustomer(params.id, customerFields);
+        updatedCustomer = await updateCustomer(params.id, customerFields, providerId);
       }
       if (!updatedCustomer) {
         return NextResponse.json({ error: "Customer not found" }, { status: 404 });
@@ -92,7 +109,7 @@ export async function PATCH(
       });
     }
 
-    const updated = await updateCustomer(params.id, body);
+    const updated = await updateCustomer(params.id, body, providerId);
     if (!updated) {
       return NextResponse.json({ error: "Customer not found" }, { status: 404 });
     }
@@ -108,7 +125,9 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const success = await deleteCustomer(params.id);
+    const session = await getSessionFromRequest(request);
+    const providerId = getProviderIdFromSession(session);
+    const success = await deleteCustomer(params.id, providerId);
     if (!success) {
       return NextResponse.json({ error: "Customer not found" }, { status: 404 });
     }

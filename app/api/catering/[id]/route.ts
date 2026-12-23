@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateCateringOrder, deleteCateringOrder } from "@/lib/data/store";
+import { getSessionFromRequest, getProviderIdFromSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -8,8 +9,10 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionFromRequest(request);
+    const providerId = getProviderIdFromSession(session);
     const body = await request.json();
-    const updated = await updateCateringOrder(params.id, body);
+    const updated = await updateCateringOrder(params.id, body, providerId);
     if (!updated) {
       return NextResponse.json({ error: "Catering order not found" }, { status: 404 });
     }
@@ -28,7 +31,9 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const deleted = await deleteCateringOrder(params.id);
+    const session = await getSessionFromRequest(request);
+    const providerId = getProviderIdFromSession(session);
+    const deleted = await deleteCateringOrder(params.id, providerId);
     if (!deleted) {
       return NextResponse.json({ error: "Catering order not found" }, { status: 404 });
     }

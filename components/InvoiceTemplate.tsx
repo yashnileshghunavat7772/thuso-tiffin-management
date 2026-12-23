@@ -25,7 +25,7 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
   const tagline = settings?.tagline || "Fresh, Pure & Nutritious Homemade Meals Daily";
   const { primaryPhone, altPhone, upiPhone, whatsappSharePhone } = resolveBillPhones(settings);
   const phones = altPhone ? `Mob: ${primaryPhone}  |  ${altPhone}` : `Mob: ${primaryPhone}`;
-  const acName = settings?.account_name || "Rakhi (Thuso Kitchen)";
+  const acName = settings?.account_name || businessName;
 
   const rawItems = invoice.items && invoice.items.length > 0 ? invoice.items : [];
   const lineItems = rawItems.filter(
@@ -214,13 +214,8 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
             <div className="text-xs text-[#6E685F] leading-relaxed">
               {settings?.address ? (
                 <div>{settings.address}</div>
-              ) : (
-                <>
-                  <div>Green Park, Lohegaon Wagholi Rd,</div>
-                  <div>Opp. Yojna Poultry Farm, Lohegaon,</div>
-                </>
-              )}
-              <div>Pune – Maharashtra | {primaryPhone}</div>
+              ) : null}
+              <div>Mob: {primaryPhone}</div>
             </div>
           </div>
         </div>
@@ -377,13 +372,13 @@ export default function InvoiceTemplate({ invoice, settings }: InvoiceTemplatePr
         </svg>
         <div className="px-6 pb-5 pt-1 text-center space-y-1">
           <div className="text-sm font-extrabold text-[#E5A93C]">
-            Thank you for choosing Thuso – Rakhi&apos;s Kitchen!
+            Thank you for choosing {businessName}!
           </div>
           <div className="text-xs text-white font-medium">
             Authentic, Hygienic &amp; Delicious Home Food
           </div>
           <div className="text-[10px] text-stone-400">
-            Computer-generated invoice from Thuso Tiffin Management System • Contact 7875732006 for any queries
+            Powered by Thuso Tiffin Management System • Contact {primaryPhone} for any queries
           </div>
         </div>
       </div>

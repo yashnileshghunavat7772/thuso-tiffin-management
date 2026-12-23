@@ -307,18 +307,22 @@ export function resolveBillPhones(settings?: {
     return val.trim();
   };
 
-  const primaryPhone = isPlaceholder(settings?.phone)
+  const isDefaultThuso = isPlaceholder(settings?.phone);
+  const primaryPhone = isDefaultThuso
     ? "7875732006"
     : cleanIndian10(String(settings?.phone));
 
-  const altPhone = isPlaceholder(settings?.alternate_phone)
-    ? "7385843281"
-    : cleanIndian10(String(settings?.alternate_phone));
+  const rawAlt = String(settings?.alternate_phone || "").trim();
+  const altPhone = isPlaceholder(rawAlt)
+    ? isDefaultThuso
+      ? "7385843281"
+      : ""
+    : cleanIndian10(rawAlt);
 
   const rawUpi = String(settings?.upi_id || "").trim();
   const upiPhone =
     !rawUpi || isPlaceholder(rawUpi)
-      ? "7875732006"
+      ? primaryPhone
       : rawUpi.includes("@")
       ? rawUpi
       : cleanIndian10(rawUpi);

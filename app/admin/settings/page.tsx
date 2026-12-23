@@ -28,12 +28,15 @@ export default function BusinessSettingsPage() {
   // Database health & backup state
   const [dbHealth, setDbHealth] = useState<any>(null);
   const [restoring, setRestoring] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchHealth = () => {
     fetch("/api/database/health", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => setDbHealth(data))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) setDbHealth(data);
+      })
       .catch(console.error);
   };
 
@@ -44,7 +47,16 @@ export default function BusinessSettingsPage() {
       .catch(console.error)
       .finally(() => setLoading(false));
 
-    fetchHealth();
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        const superFlag = Boolean(
+          data?.session?.isSuperAdmin || data?.session?.phone === "7875732006"
+        );
+        setIsSuperAdmin(superFlag);
+        if (superFlag) fetchHealth();
+      })
+      .catch(() => {});
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -337,7 +349,8 @@ export default function BusinessSettingsPage() {
         </div>
       </form>
 
-      {/* Database Persistence & Backup Center */}
+      {/* Database Persistence & Backup Center (Super Admin only) */}
+      {isSuperAdmin && (
       <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
           <div className="flex items-center gap-3">
@@ -457,6 +470,7 @@ export default function BusinessSettingsPage() {
           </div>
         </details>
       </div>
+      )}
     </div>
   );
 }

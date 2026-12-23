@@ -1,5 +1,7 @@
+import { cookies } from "next/headers";
 import { getCustomers, getSubscriptions, getBusinessSettings } from "@/lib/data/store";
-import { Subscription } from "@/types";
+import { Subscription, DEFAULT_PROVIDER_ID } from "@/types";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 import SubscriptionsTableClient, {
   SubscriptionRowItem,
 } from "@/components/SubscriptionsTableClient";
@@ -7,10 +9,14 @@ import SubscriptionsTableClient, {
 export const dynamic = "force-dynamic";
 
 export default async function SubscriptionsPage() {
+  const token = cookies().get(SESSION_COOKIE_NAME)?.value;
+  const session = await verifySessionToken(token);
+  const providerId = session?.providerId || DEFAULT_PROVIDER_ID;
+
   const [allCustomers, subscriptions, settings] = await Promise.all([
-    getCustomers(),
-    getSubscriptions(),
-    getBusinessSettings(),
+    getCustomers({ status: "all" }, providerId),
+    getSubscriptions(providerId),
+    getBusinessSettings(providerId),
   ]);
   const customers = allCustomers.filter(
     (c) => c.company !== "Catering Client" && !c.customer_number?.startsWith("CAT-")

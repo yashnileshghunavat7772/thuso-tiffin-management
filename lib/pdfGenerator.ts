@@ -93,7 +93,15 @@ function drawRupeeText(
 /**
  * Draws a decorative curved black + gold page footer.
  */
-function drawPageFooter(doc: jsPDF, pageWidth: number, pageHeight: number, gold: RGB, black: RGB) {
+function drawPageFooter(
+  doc: jsPDF,
+  pageWidth: number,
+  pageHeight: number,
+  gold: RGB,
+  black: RGB,
+  businessName: string = "Thuso – Rakhi's Kitchen",
+  contactPhone: string = "7875732006"
+) {
   // Gold top trim wave
   doc.setFillColor(gold.r, gold.g, gold.b);
   doc.moveTo(0, pageHeight - 23.5);
@@ -114,7 +122,7 @@ function drawPageFooter(doc: jsPDF, pageWidth: number, pageHeight: number, gold:
   doc.setFontSize(9.5);
   doc.setTextColor(gold.r, gold.g, gold.b);
   doc.text(
-    "Thank you for choosing Thuso – Rakhi's Kitchen!",
+    `Thank you for choosing ${businessName}!`,
     pageWidth / 2,
     pageHeight - 11.5,
     { align: "center" }
@@ -133,7 +141,7 @@ function drawPageFooter(doc: jsPDF, pageWidth: number, pageHeight: number, gold:
   doc.setFontSize(6.3);
   doc.setTextColor(156, 150, 142);
   doc.text(
-    "Computer-generated invoice from Thuso Tiffin Management System • Contact 7875732006 for any queries",
+    `Powered by Thuso Tiffin Management System • Contact ${contactPhone} for any queries`,
     pageWidth / 2,
     pageHeight - 3.2,
     { align: "center" }
@@ -426,7 +434,7 @@ export function generateInvoicePdfDoc(
 
   finalItems.forEach((item, idx) => {
     if (y + rowHeight > maxContentY && idx > 0) {
-      drawPageFooter(doc, pageWidth, pageHeight, gold, deepBlack);
+      drawPageFooter(doc, pageWidth, pageHeight, gold, deepBlack, settings?.business_name || "Thuso – Rakhi's Kitchen", primaryPhone);
       doc.addPage();
       doc.setFillColor(creamBg.r, creamBg.g, creamBg.b);
       doc.rect(0, 0, pageWidth, pageHeight, "F");
@@ -485,7 +493,7 @@ export function generateInvoicePdfDoc(
   // Ensure split summary & notes fit cleanly above footer
   y += 6;
   if (y + 72 > pageHeight - 24) {
-    drawPageFooter(doc, pageWidth, pageHeight, gold, deepBlack);
+    drawPageFooter(doc, pageWidth, pageHeight, gold, deepBlack, settings?.business_name || "Thuso – Rakhi's Kitchen", primaryPhone);
     doc.addPage();
     doc.setFillColor(creamBg.r, creamBg.g, creamBg.b);
     doc.rect(0, 0, pageWidth, pageHeight, "F");
@@ -506,7 +514,7 @@ export function generateInvoicePdfDoc(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(stone600.r, stone600.g, stone600.b);
-  doc.text(settings?.account_name || "Rakhi (Thuso Kitchen)", margin, y + 13.5);
+  doc.text(settings?.account_name || settings?.business_name || "Thuso Kitchen", margin, y + 13.5);
 
   doc.setFontSize(7.4);
   doc.setTextColor(stone500.r, stone500.g, stone500.b);
@@ -609,7 +617,7 @@ export function generateInvoicePdfDoc(
   doc.text(noteLines, margin + 6.5, notesY + 7.2);
 
   // 7. DECORATIVE CURVED BLACK + GOLD WAVE FOOTER
-  drawPageFooter(doc, pageWidth, pageHeight, gold, deepBlack);
+  drawPageFooter(doc, pageWidth, pageHeight, gold, deepBlack, settings?.business_name || "Thuso – Rakhi's Kitchen", primaryPhone);
 
   return doc;
 }

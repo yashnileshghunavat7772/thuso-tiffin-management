@@ -23,9 +23,11 @@ import {
   Bell,
   Sparkles,
   LogOut,
+  Building2,
 } from "lucide-react";
 import { cn, formatTodayLabelIST } from "@/lib/utils";
 import { KpiGridSkeleton } from "@/components/ui/Skeleton";
+import { AuthSession } from "@/types";
 
 const NAV_ITEMS = [
   {
@@ -96,6 +98,8 @@ export default function AdminLayout({
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [pendingProvidersCount, setPendingProvidersCount] = useState(0);
 
   useEffect(() => {
     const verifyAuth = async () => {
@@ -111,6 +115,7 @@ export default function AdminLayout({
       }
 
       if (localSession && localSession.role === "admin") {
+        setSession(localSession);
         setCheckingAuth(false);
       }
 
@@ -119,8 +124,21 @@ export default function AdminLayout({
         const res = await fetch("/api/auth/me", { cache: "no-store" });
         const data = await res.json();
         if (data?.session && data.session.role === "admin") {
+          setSession(data.session);
           if (typeof window !== "undefined") {
             localStorage.setItem("thuso_session", JSON.stringify(data.session));
+          }
+          if (data.session.isSuperAdmin || data.session.phone === "7875732006") {
+            fetch("/api/providers", { cache: "no-store" })
+              .then((r) => (r.ok ? r.json() : []))
+              .then((list) => {
+                if (Array.isArray(list)) {
+                  setPendingProvidersCount(
+                    list.filter((p: any) => p.status === "pending").length
+                  );
+                }
+              })
+              .catch(() => {});
           }
           setCheckingAuth(false);
         } else {
@@ -175,6 +193,33 @@ export default function AdminLayout({
     );
   }
 
+  const isSuperAdmin = Boolean(
+    session?.isSuperAdmin || session?.phone === "7875732006"
+  );
+  const providerDisplayName = session?.businessName || "Rakhi's Kitchen";
+  const providerPhone = session?.phone || "7875732006";
+  const providerInitials = providerDisplayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || "")
+    .join("") || "AD";
+  const visibleNavItems = isSuperAdmin
+    ? [
+        ...NAV_ITEMS.slice(0, 3),
+        {
+          label: "Providers",
+          href: "/admin/providers",
+          icon: Building2,
+          badge: pendingProvidersCount > 0 ? `${pendingProvidersCount} New` : "Admin",
+          badgeColor:
+            pendingProvidersCount > 0
+              ? "bg-amber-400 text-stone-950 animate-pulse"
+              : "bg-amber-400 text-stone-950",
+        },
+        ...NAV_ITEMS.slice(3),
+      ]
+    : NAV_ITEMS;
+
   return (
     <div className="min-h-screen bg-[#FAF8F5] flex flex-col md:flex-row">
       {/* Mobile App Top Bar */}
@@ -203,10 +248,7 @@ export default function AdminLayout({
                   </span>
                 </div>
                 <div className="text-[11px] text-stone-500 font-medium truncate max-w-[140px] flex items-center gap-1 mt-0.5">
-                  <span>Rakhi&apos;s Kitchen</span>
-                  <span className="text-[9px] px-1 rounded-sm bg-stone-100 text-stone-600 font-normal">
-                    Pune
-                  </span>
+                  <span>{providerDisplayName}</span>
                 </div>
               </div>
             </Link>
@@ -256,7 +298,7 @@ export default function AdminLayout({
                   OPS
                 </span>
               </div>
-              <p className="text-[11px] text-amber-300 font-medium">Rakhi&apos;s Kitchen</p>
+              <p className="text-[11px] text-amber-300 font-medium truncate max-w-[155px]">{providerDisplayName}</p>
             </div>
           </Link>
 
@@ -282,7 +324,7 @@ export default function AdminLayout({
 
         {/* Navigation Links */}
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const isActive = pathname === item.href || (item.href !== "/admin/dashboard" && pathname.startsWith(item.href));
             const Icon = item.icon;
 
@@ -337,13 +379,13 @@ export default function AdminLayout({
           </Link>
 
           <div className="mt-3 flex items-center justify-between px-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-amber-600 flex items-center justify-center text-xs font-bold text-white border border-white/20">
-                AD
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-full bg-amber-600 flex items-center justify-center text-xs font-bold text-white border border-white/20 shrink-0">
+                {providerInitials}
               </div>
-              <div className="text-[11px] leading-tight">
-                <div className="font-semibold text-white">Rakhi&apos;s Kitchen</div>
-                <div className="text-amber-300 font-mono text-[10px]">7875732006</div>
+              <div className="text-[11px] leading-tight min-w-0">
+                <div className="font-semibold text-white truncate">{providerDisplayName}</div>
+                <div className="text-amber-300 font-mono text-[10px]">{providerPhone}</div>
               </div>
             </div>
 
@@ -366,7 +408,7 @@ export default function AdminLayout({
           <div className="flex items-center gap-3">
             <h1 className="text-sm font-semibold text-stone-700">Thuso Business Management Console</h1>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 border border-stone-200">
-              v1.0 • Pune Center
+              {isSuperAdmin ? "Super Admin" : "Provider"} • {providerDisplayName}
             </span>
           </div>
 

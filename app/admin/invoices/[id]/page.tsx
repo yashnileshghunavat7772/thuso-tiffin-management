@@ -53,18 +53,20 @@ export default function InvoiceDetailPage() {
   const fetchInvoice = async () => {
     setLoading(true);
     try {
-      const [resInv, resSet] = await Promise.all([
-        fetch(`/api/invoices/${invoiceId}`, { cache: "no-store" }),
-        fetch("/api/settings", { cache: "no-store" }),
-      ]);
+      const resInv = await fetch(`/api/invoices/${invoiceId}`, { cache: "no-store" });
       if (resInv.ok) {
         const data = await resInv.json();
         setInvoice(data);
         setPayAmount(data.balance_due || 0);
-      }
-      if (resSet.ok) {
-        const setData = await resSet.json();
-        setSettings(setData);
+        const ownerProviderId = data.customer?.provider_id || "";
+        const resSet = await fetch(
+          ownerProviderId ? `/api/settings?providerId=${encodeURIComponent(ownerProviderId)}` : "/api/settings",
+          { cache: "no-store" }
+        );
+        if (resSet.ok) {
+          const setData = await resSet.json();
+          setSettings(setData);
+        }
       }
     } catch (err) {
       console.error(err);

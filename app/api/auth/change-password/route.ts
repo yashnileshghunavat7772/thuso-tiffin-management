@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { changeCustomerPassword } from "@/lib/data/store";
+import { changeCustomerPassword, getCustomerById } from "@/lib/data/store";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import { getProviderIdFromSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,13 @@ export async function POST(request: NextRequest) {
         { error: "Forbidden: You can only update your own password." },
         { status: 403 }
       );
+    }
+
+    if (session.role === "admin") {
+      const owned = await getCustomerById(customerId, getProviderIdFromSession(session));
+      if (!owned) {
+        return NextResponse.json({ error: "Customer not found in your provider account." }, { status: 404 });
+      }
     }
 
     const result = await changeCustomerPassword(customerId, oldPassword, newPassword);
