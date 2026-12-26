@@ -314,10 +314,10 @@ export default function ProvidersManagementPage() {
           type="button"
           onClick={() => setStatusFilter("pending")}
           className={cn(
-            "text-left rounded-2xl p-4 shadow-2xs border transition-all",
+            "text-left rounded-2xl p-4 card-elevated border border-t-2 transition-all hover:-translate-y-0.5",
             counts.pending > 0
-              ? "bg-amber-50 border-amber-300 ring-1 ring-amber-200"
-              : "bg-white border-stone-200/90"
+              ? "bg-amber-50 border-amber-300 border-t-amber-500 ring-1 ring-amber-200"
+              : "bg-white border-stone-200/80 border-t-amber-400"
           )}
         >
           <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
@@ -330,7 +330,7 @@ export default function ProvidersManagementPage() {
         <button
           type="button"
           onClick={() => setStatusFilter("active")}
-          className="text-left bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs hover:border-emerald-300 transition-all"
+          className="text-left bg-white border border-stone-200/80 border-t-2 border-t-emerald-500 rounded-2xl p-4 card-elevated hover:-translate-y-0.5 hover:border-emerald-300 transition-all"
         >
           <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
             Active Providers
@@ -338,23 +338,23 @@ export default function ProvidersManagementPage() {
           <div className="text-2xl font-black text-emerald-700 mt-1">{counts.active}</div>
         </button>
 
-        <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs">
+        <div className="bg-white border border-stone-200/80 border-t-2 border-t-[#181C24] rounded-2xl p-4 card-elevated">
           <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
             Total Customers
           </div>
-          <div className="text-2xl font-black text-stone-900 mt-1">{totalCustomers}</div>
+          <div className="text-2xl font-black text-stone-900 mt-1 tabular-nums">{totalCustomers}</div>
         </div>
 
-        <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs">
+        <div className="bg-white border border-stone-200/80 border-t-2 border-t-sky-500 rounded-2xl p-4 card-elevated">
           <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
             Today&apos;s Meals (All)
           </div>
-          <div className="text-2xl font-black text-amber-700 mt-1">{todayMeals}</div>
+          <div className="text-2xl font-black text-amber-700 mt-1 tabular-nums">{todayMeals}</div>
         </div>
       </div>
 
       {/* Filter Tabs & Search */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="bg-white border border-stone-200/80 rounded-2xl p-4 card-elevated flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
           {(
             [
@@ -418,12 +418,14 @@ export default function ProvidersManagementPage() {
               <div
                 key={p.id}
                 className={cn(
-                  "bg-white rounded-2xl p-5 shadow-2xs space-y-4 border",
-                  isPending
-                    ? "border-amber-300 ring-1 ring-amber-200/80"
+                  "bg-white rounded-2xl p-5 card-elevated space-y-4 border border-t-2 transition-all hover:-translate-y-0.5",
+                  isPrimary
+                    ? "border-stone-200/80 border-t-[#181C24]"
+                    : isPending
+                    ? "border-amber-300 border-t-amber-500 ring-1 ring-amber-200/80"
                     : isRejected
-                    ? "border-rose-200/90"
-                    : "border-stone-200/90"
+                    ? "border-rose-200/90 border-t-rose-500"
+                    : "border-stone-200/80 border-t-indigo-500"
                 )}
               >
                 <div className="flex items-start justify-between gap-3">

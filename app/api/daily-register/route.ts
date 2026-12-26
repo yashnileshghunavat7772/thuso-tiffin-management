@@ -19,7 +19,11 @@ export async function GET(request: NextRequest) {
     const providerId = getProviderIdFromSession(session);
     const searchParams = request.nextUrl.searchParams;
     const date = searchParams.get("date") || getTodayDateIST();
-    const meal = (searchParams.get("meal") as MealType) || "lunch";
+    const rawMeal = searchParams.get("meal") || "lunch";
+    const validMeals: MealType[] = ["breakfast", "lunch", "refreshment", "dinner"];
+    const meal: MealType = validMeals.includes(rawMeal as MealType)
+      ? (rawMeal as MealType)
+      : "lunch";
 
     const data = await getDailyRegister(date, meal, providerId);
     return NextResponse.json(data, {
@@ -69,7 +73,19 @@ export async function POST(request: NextRequest) {
     }
 
     // Single update
-    const { customerId, dateStr, mealType, status, quantity, price, notes, updatedBy } = body;
+    const {
+      customerId,
+      dateStr,
+      mealType,
+      status,
+      quantity,
+      price,
+      notes,
+      menuItemId,
+      menuItemName,
+      menuSource,
+      updatedBy,
+    } = body;
     const record = await updateDeliveryRecord({
       customerId,
       dateStr,
@@ -78,6 +94,9 @@ export async function POST(request: NextRequest) {
       quantity,
       price,
       notes,
+      menuItemId,
+      menuItemName,
+      menuSource,
       updatedBy: updatedBy || session.phone || "admin",
       providerId,
     });

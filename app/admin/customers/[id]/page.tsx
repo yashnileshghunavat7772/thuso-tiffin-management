@@ -43,6 +43,7 @@ import {
 import { Customer, CustomerType, Subscription, Invoice } from "@/types";
 import { formatDate, formatCurrency, getTodayDateIST, getInvoiceStatusDetails, cn } from "@/lib/utils";
 import EditInvoiceModal from "@/components/EditInvoiceModal";
+import CorporateMenuSection from "@/components/CorporateMenuSection";
 import { useFeedback } from "@/components/ui/FeedbackProvider";
 import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
@@ -56,7 +57,7 @@ export default function CustomerProfilePage() {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
-  const [activeTab, setActiveTab] = useState<"overview" | "tiffins" | "billing" | "security">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "menu" | "tiffins" | "billing" | "security">("overview");
 
   // Admin Change Password state
   const [newPassword, setNewPassword] = useState("");
@@ -75,7 +76,9 @@ export default function CustomerProfilePage() {
   const [planForm, setPlanForm] = useState({
     customer_type: "individual" as CustomerType,
     contact_person: "",
+    default_breakfast_qty: 0,
     default_lunch_qty: 1,
+    default_refreshment_qty: 0,
     default_dinner_qty: 1,
     plan_name: "Standard Meal Plan",
     meals: "both" as "lunch" | "dinner" | "both",
@@ -113,7 +116,9 @@ export default function CustomerProfilePage() {
     setPlanForm({
       customer_type: cust?.customer_type || "individual",
       contact_person: cust?.contact_person || "",
+      default_breakfast_qty: Number(cust?.default_breakfast_qty ?? 0),
       default_lunch_qty: Number(cust?.default_lunch_qty ?? 1),
+      default_refreshment_qty: Number(cust?.default_refreshment_qty ?? 0),
       default_dinner_qty: Number(cust?.default_dinner_qty ?? 1),
       plan_name: sub?.plan_name || "Standard Meal Plan",
       meals: sub?.meals || "both",
@@ -184,7 +189,9 @@ export default function CustomerProfilePage() {
       const {
         customer_type,
         contact_person,
+        default_breakfast_qty,
         default_lunch_qty,
+        default_refreshment_qty,
         default_dinner_qty,
         ...subscriptionFields
       } = planForm;
@@ -195,15 +202,21 @@ export default function CustomerProfilePage() {
         body: JSON.stringify({
           customer_type,
           contact_person: isCorpPlan ? contact_person.trim() : "",
+          default_breakfast_qty: isCorpPlan
+            ? Math.max(0, Math.round(default_breakfast_qty || 0))
+            : 0,
           default_lunch_qty: isCorpPlan
             ? subscriptionFields.meals === "dinner"
               ? 0
-              : Math.max(1, Math.round(default_lunch_qty || 1))
+              : Math.max(0, Math.round(default_lunch_qty || 0))
             : 1,
+          default_refreshment_qty: isCorpPlan
+            ? Math.max(0, Math.round(default_refreshment_qty || 0))
+            : 0,
           default_dinner_qty: isCorpPlan
             ? subscriptionFields.meals === "lunch"
               ? 0
-              : Math.max(1, Math.round(default_dinner_qty || 1))
+              : Math.max(0, Math.round(default_dinner_qty || 0))
             : 1,
           subscription: subscriptionFields,
         }),
@@ -217,7 +230,12 @@ export default function CustomerProfilePage() {
         if (data.subscription) setSubscription(data.subscription);
         syncPlanForm(nextSub, nextCustomer);
         setEditingPlan(false);
-        toast("Subscription plan & rates updated successfully!", "success");
+        toast(
+          isCorpPlan
+            ? "Company meal plan updated successfully!"
+            : "Subscription plan & rates updated successfully!",
+          "success"
+        );
       } else {
         const err = await res.json();
         toast(err.error || "Failed to update subscription rates", "error");
@@ -231,6 +249,18 @@ export default function CustomerProfilePage() {
 
   useEffect(() => {
     if (customerId) fetchProfile();
+    if (typeof window !== "undefined") {
+      const qTab = new URLSearchParams(window.location.search).get("tab");
+      if (
+        qTab === "overview" ||
+        qTab === "menu" ||
+        qTab === "tiffins" ||
+        qTab === "billing" ||
+        qTab === "security"
+      ) {
+        setActiveTab(qTab);
+      }
+    }
   }, [customerId]);
 
   useEffect(() => {
@@ -397,6 +427,21 @@ export default function CustomerProfilePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {customer.customer_type === "corporate" && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("menu")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors border shadow-2xs",
+                  activeTab === "menu"
+                    ? "bg-indigo-600 text-white border-indigo-600"
+                    : "bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200"
+                )}
+              >
+                <Utensils className="w-3.5 h-3.5" />
+                <span>Company Menu</span>
+              </button>
+            )}
             <button
               onClick={toggleCustomerStatus}
               disabled={updating}
@@ -448,7 +493,7 @@ export default function CustomerProfilePage() {
             setActiveTab("tiffins");
             setBreakdownFilter((prev) => prev || "all_taken");
           }}
-          className="text-left p-4 rounded-2xl bg-gradient-to-br from-[#181C24] to-stone-800 text-white border border-stone-700 shadow-xs hover:shadow-md transition-all cursor-pointer"
+          className="text-left p-4 rounded-2xl hero-charcoal text-white border border-stone-700/70 shadow-md hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
         >
           <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
             This Month Tiffins
@@ -464,7 +509,7 @@ export default function CustomerProfilePage() {
         <button
           type="button"
           onClick={() => setActiveTab("tiffins")}
-          className="text-left p-4 rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:border-amber-300 transition-all cursor-pointer"
+          className="text-left p-4 rounded-2xl bg-white border border-stone-200/80 border-t-2 border-t-amber-400 card-elevated hover:-translate-y-0.5 hover:border-amber-300 transition-all cursor-pointer"
         >
           <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
             Till-Date Tiffins
@@ -480,7 +525,7 @@ export default function CustomerProfilePage() {
         <button
           type="button"
           onClick={() => setActiveTab("billing")}
-          className="text-left p-4 rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:border-amber-300 transition-all cursor-pointer"
+          className="text-left p-4 rounded-2xl bg-white border border-stone-200/80 border-t-2 border-t-emerald-500 card-elevated hover:-translate-y-0.5 hover:border-emerald-300 transition-all cursor-pointer"
         >
           <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
             Catering Orders
@@ -496,7 +541,7 @@ export default function CustomerProfilePage() {
         <button
           type="button"
           onClick={() => setActiveTab("billing")}
-          className="text-left p-4 rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:border-rose-300 transition-all cursor-pointer"
+          className="text-left p-4 rounded-2xl bg-white border border-stone-200/80 border-t-2 border-t-rose-500 card-elevated hover:-translate-y-0.5 hover:border-rose-300 transition-all cursor-pointer"
         >
           <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
             Total Balance Due
@@ -513,11 +558,14 @@ export default function CustomerProfilePage() {
         </button>
       </div>
 
-      {/* 4-Tab Navigation Bar */}
+      {/* Tab Navigation Bar */}
       <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-stone-100/90 border border-stone-200 overflow-x-auto">
         {(
           [
             { id: "overview", label: "Overview & Plan" },
+            ...(customer.customer_type === "corporate"
+              ? ([{ id: "menu", label: "Company Menu", highlight: true }] as const)
+              : []),
             { id: "tiffins", label: "Monthly & Till-Date Tiffins" },
             { id: "billing", label: "Invoices & Catering" },
             { id: "security", label: "Account & Security" },
@@ -528,16 +576,33 @@ export default function CustomerProfilePage() {
             type="button"
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer",
+              "px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5",
               activeTab === tab.id
                 ? "bg-[#181C24] text-white shadow-xs"
                 : "text-stone-600 hover:text-stone-900 hover:bg-white/70"
             )}
           >
-            {tab.label}
+            {"highlight" in tab && tab.highlight && activeTab !== tab.id && (
+              <span className="w-2 h-2 rounded-full bg-indigo-500" />
+            )}
+            <span>{tab.label}</span>
           </button>
         ))}
       </div>
+
+      {/* TAB: Corporate Company Menu */}
+      {activeTab === "menu" && customer.customer_type === "corporate" && (
+        <CorporateMenuSection
+          customerId={customer.id}
+          companyName={customer.company || customer.name}
+          defaultCounts={{
+            breakfast: Number(customer.default_breakfast_qty ?? 0),
+            lunch: Number(customer.default_lunch_qty ?? 0),
+            refreshment: Number(customer.default_refreshment_qty ?? 0),
+            dinner: Number(customer.default_dinner_qty ?? 0),
+          }}
+        />
+      )}
 
       {/* TAB: Monthly & Till-Date Tiffins */}
       {activeTab === "tiffins" && (
@@ -1506,7 +1571,9 @@ export default function CustomerProfilePage() {
                 className="inline-flex items-center gap-1 text-xs font-semibold text-thuso-700 hover:text-thuso-800 bg-thuso-50 hover:bg-thuso-100 px-2.5 py-1 rounded-lg border border-thuso-200 transition-colors"
               >
                 <Edit className="w-3 h-3" />
-                <span>Edit Plan &amp; Rates</span>
+                <span>
+                  {customer.customer_type === "corporate" ? "Edit Plan" : "Edit Plan & Rates"}
+                </span>
               </button>
             )}
           </div>
@@ -1546,10 +1613,27 @@ export default function CustomerProfilePage() {
               </div>
 
               {planForm.customer_type === "corporate" && (
-                <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
                   <div>
                     <label className="block font-semibold text-indigo-900 mb-1">
-                      Default Lunch Tiffins
+                      Default Breakfast
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={planForm.default_breakfast_qty}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          default_breakfast_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-indigo-900 mb-1">
+                      Default Lunch
                     </label>
                     <input
                       type="number"
@@ -1566,7 +1650,24 @@ export default function CustomerProfilePage() {
                   </div>
                   <div>
                     <label className="block font-semibold text-indigo-900 mb-1">
-                      Default Dinner Tiffins
+                      Default Refreshment
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={planForm.default_refreshment_qty}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          default_refreshment_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-indigo-900 mb-1">
+                      Default Dinner
                     </label>
                     <input
                       type="number"
@@ -1608,19 +1709,21 @@ export default function CustomerProfilePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-stone-600 mb-1">Meals Covered</label>
-                  <select
-                    value={planForm.meals}
-                    onChange={(e: any) => setPlanForm({ ...planForm, meals: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white font-medium focus:outline-none focus:border-thuso-600"
-                  >
-                    <option value="both">Both (Lunch &amp; Dinner)</option>
-                    <option value="lunch">Lunch Only</option>
-                    <option value="dinner">Dinner Only</option>
-                  </select>
-                </div>
+              <div className={cn("grid grid-cols-1 gap-3", planForm.customer_type === "corporate" ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
+                {planForm.customer_type !== "corporate" && (
+                  <div>
+                    <label className="block font-semibold text-stone-600 mb-1">Meals Covered</label>
+                    <select
+                      value={planForm.meals}
+                      onChange={(e: any) => setPlanForm({ ...planForm, meals: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white font-medium focus:outline-none focus:border-thuso-600"
+                    >
+                      <option value="both">Both (Lunch &amp; Dinner)</option>
+                      <option value="lunch">Lunch Only</option>
+                      <option value="dinner">Dinner Only</option>
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <label className="block font-semibold text-stone-600 mb-1">Schedule</label>
@@ -1649,43 +1752,66 @@ export default function CustomerProfilePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block font-semibold text-stone-600 mb-1">Lunch (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={planForm.lunch_rate}
-                    onChange={(e) => setPlanForm({ ...planForm, lunch_rate: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
-                  />
+              {planForm.customer_type === "corporate" ? (
+                <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-indigo-950">
+                      Custom Rates Managed in Company Menu
+                    </div>
+                    <p className="text-[11px] text-indigo-800/80">
+                      Fixed per-meal rates are disabled for corporate companies. Import items from Universal Menu (Breakfast, Lunch, Refreshment &amp; Dinner) and set custom company rates there.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPlan(false);
+                      setActiveTab("menu");
+                    }}
+                    className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold whitespace-nowrap"
+                  >
+                    Open Company Menu →
+                  </button>
                 </div>
-                <div>
-                  <label className="block font-semibold text-stone-600 mb-1">Dinner (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={planForm.dinner_rate}
-                    onChange={(e) => setPlanForm({ ...planForm, dinner_rate: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
-                  />
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block font-semibold text-stone-600 mb-1">Lunch (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={planForm.lunch_rate}
+                      onChange={(e) => setPlanForm({ ...planForm, lunch_rate: parseFloat(e.target.value) || 0 })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-stone-600 mb-1">Dinner (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={planForm.dinner_rate}
+                      onChange={(e) => setPlanForm({ ...planForm, dinner_rate: parseFloat(e.target.value) || 0 })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-stone-600 mb-1">Extra Meal (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={planForm.extra_meal_rate}
+                      onChange={(e) => setPlanForm({ ...planForm, extra_meal_rate: parseFloat(e.target.value) || 0 })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-semibold text-stone-600 mb-1">Extra Meal (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={planForm.extra_meal_rate}
-                    onChange={(e) => setPlanForm({ ...planForm, extra_meal_rate: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-bold text-stone-900 focus:outline-none focus:border-thuso-600"
-                  />
-                </div>
-              </div>
+              )}
 
-              {planForm.billing_type === "fixed_monthly" && (
+              {planForm.billing_type === "fixed_monthly" && planForm.customer_type !== "corporate" && (
                 <div>
                   <label className="block font-semibold text-stone-600 mb-1">Monthly Fixed Rate (₹)</label>
                   <input
@@ -1713,7 +1839,13 @@ export default function CustomerProfilePage() {
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-thuso-600 hover:bg-thuso-700 text-white font-bold shadow-xs disabled:opacity-50"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>{savingPlan ? "Saving..." : "Save Rates"}</span>
+                  <span>
+                    {savingPlan
+                      ? "Saving..."
+                      : planForm.customer_type === "corporate"
+                      ? "Save Plan"
+                      : "Save Rates"}
+                  </span>
                 </button>
               </div>
             </form>
@@ -1740,36 +1872,59 @@ export default function CustomerProfilePage() {
               </div>
 
               {customer.customer_type === "corporate" && (
-                <div className="flex items-center justify-between py-1.5 border-b border-stone-100">
-                  <span className="text-stone-400 font-medium">Daily Employee Tiffins</span>
-                  <span className="font-bold text-indigo-700">
-                    {customer.default_lunch_qty ?? 0} Lunch / {customer.default_dinner_qty ?? 0} Dinner
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1.5 border-b border-stone-100">
+                  <span className="text-stone-400 font-medium">Daily Employee Counts</span>
+                  <span className="font-bold text-indigo-700 text-right">
+                    {customer.default_breakfast_qty ?? 0} Breakfast •{" "}
+                    {customer.default_lunch_qty ?? 0} Lunch •{" "}
+                    {customer.default_refreshment_qty ?? 0} Refreshment •{" "}
+                    {customer.default_dinner_qty ?? 0} Dinner
                   </span>
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2 pt-2 text-center">
-                <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
-                  <div className="text-[10px] text-stone-500 uppercase font-medium">Lunch Rate</div>
-                  <div className="text-sm font-bold text-stone-900 mt-0.5">
-                    {formatCurrency(subscription.lunch_rate)}
+              {customer.customer_type === "corporate" ? (
+                <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mt-2">
+                  <div>
+                    <div className="text-xs font-bold text-indigo-950">
+                      Item Rates Set in Company Menu
+                    </div>
+                    <p className="text-[11px] text-indigo-800/80 mt-0.5">
+                      Breakfast, Lunch, Refreshment &amp; Dinner rates and daily defaults are managed per item for this company.
+                    </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("menu")}
+                    className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold whitespace-nowrap"
+                  >
+                    Manage Company Menu →
+                  </button>
                 </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2 pt-2 text-center">
+                  <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+                    <div className="text-[10px] text-stone-500 uppercase font-medium">Lunch Rate</div>
+                    <div className="text-sm font-bold text-stone-900 mt-0.5">
+                      {formatCurrency(subscription.lunch_rate)}
+                    </div>
+                  </div>
 
-                <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
-                  <div className="text-[10px] text-stone-500 uppercase font-medium">Dinner Rate</div>
-                  <div className="text-sm font-bold text-stone-900 mt-0.5">
-                    {formatCurrency(subscription.dinner_rate)}
+                  <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+                    <div className="text-[10px] text-stone-500 uppercase font-medium">Dinner Rate</div>
+                    <div className="text-sm font-bold text-stone-900 mt-0.5">
+                      {formatCurrency(subscription.dinner_rate)}
+                    </div>
                   </div>
-                </div>
 
-                <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
-                  <div className="text-[10px] text-stone-500 uppercase font-medium">Extra Meal</div>
-                  <div className="text-sm font-bold text-stone-900 mt-0.5">
-                    {formatCurrency(subscription.extra_meal_rate)}
+                  <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+                    <div className="text-[10px] text-stone-500 uppercase font-medium">Extra Meal</div>
+                    <div className="text-sm font-bold text-stone-900 mt-0.5">
+                      {formatCurrency(subscription.extra_meal_rate)}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           ) : (
             <p className="text-xs text-stone-500">No active subscription found.</p>

@@ -24,7 +24,9 @@ export default function NewCustomerPage() {
     plan_name: "Standard Meal Plan",
     meals: "both" as "lunch" | "dinner" | "both",
     schedule: "daily" as "daily" | "weekdays" | "custom",
+    default_breakfast_qty: 0,
     default_lunch_qty: 1,
+    default_refreshment_qty: 0,
     default_dinner_qty: 1,
     lunch_rate: 60,
     dinner_rate: 60,
@@ -46,7 +48,9 @@ export default function NewCustomerPage() {
           ? "Standard Meal Plan"
           : prev.plan_name,
       schedule: nextType === "corporate" ? "weekdays" : "daily",
+      default_breakfast_qty: nextType === "corporate" ? prev.default_breakfast_qty : 0,
       default_lunch_qty: nextType === "corporate" ? Math.max(10, prev.default_lunch_qty > 1 ? prev.default_lunch_qty : 10) : 1,
+      default_refreshment_qty: nextType === "corporate" ? prev.default_refreshment_qty : 0,
       default_dinner_qty: nextType === "corporate" ? Math.max(10, prev.default_dinner_qty > 1 ? prev.default_dinner_qty : 10) : 1,
     }));
   };
@@ -73,14 +77,13 @@ export default function NewCustomerPage() {
     }
 
     if (isCorporate) {
-      const needsLunch = formData.meals === "lunch" || formData.meals === "both";
-      const needsDinner = formData.meals === "dinner" || formData.meals === "both";
-      if (needsLunch && formData.default_lunch_qty < 1) {
-        setError("Please enter at least 1 daily employee lunch tiffin.");
-        return;
-      }
-      if (needsDinner && formData.default_dinner_qty < 1) {
-        setError("Please enter at least 1 daily employee dinner tiffin.");
+      const totalDefaultMeals =
+        Math.max(0, formData.default_breakfast_qty) +
+        Math.max(0, formData.default_lunch_qty) +
+        Math.max(0, formData.default_refreshment_qty) +
+        Math.max(0, formData.default_dinner_qty);
+      if (totalDefaultMeals < 1) {
+        setError("Please enter a daily count (at least 1) for Breakfast, Lunch, Refreshment, or Dinner.");
         return;
       }
     }
@@ -91,15 +94,17 @@ export default function NewCustomerPage() {
     try {
       const payload = {
         ...formData,
+        default_breakfast_qty: isCorporate ? Math.max(0, Math.round(formData.default_breakfast_qty)) : 0,
         default_lunch_qty:
           isCorporate && (formData.meals === "lunch" || formData.meals === "both")
-            ? Math.max(1, Math.round(formData.default_lunch_qty))
+            ? Math.max(0, Math.round(formData.default_lunch_qty))
             : isCorporate
             ? 0
             : 1,
+        default_refreshment_qty: isCorporate ? Math.max(0, Math.round(formData.default_refreshment_qty)) : 0,
         default_dinner_qty:
           isCorporate && (formData.meals === "dinner" || formData.meals === "both")
-            ? Math.max(1, Math.round(formData.default_dinner_qty))
+            ? Math.max(0, Math.round(formData.default_dinner_qty))
             : isCorporate
             ? 0
             : 1,
@@ -113,7 +118,11 @@ export default function NewCustomerPage() {
 
       if (res.ok) {
         const result = await res.json();
-        router.push(`/admin/customers/${result.customer.id}`);
+        router.push(
+          isCorporate
+            ? `/admin/customers/${result.customer.id}?tab=menu`
+            : `/admin/customers/${result.customer.id}`
+        );
       } else {
         const err = await res.json();
         setError(err.error || "Failed to create customer");
@@ -156,7 +165,7 @@ export default function NewCustomerPage() {
       {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Customer Type Switcher */}
-        <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-3">
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-5 sm:p-6 card-elevated space-y-3">
           <h2 className="text-sm font-bold uppercase tracking-wider text-stone-700">
             Customer Type
           </h2>
@@ -216,7 +225,7 @@ export default function NewCustomerPage() {
         </div>
 
         {/* Section 1: Customer / Company Info */}
-        <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-5 sm:p-6 card-elevated space-y-4">
           <h2 className="text-sm font-bold uppercase tracking-wider text-stone-700">
             {isCorporate
               ? "1. Company & Contact Information"
@@ -337,35 +346,37 @@ export default function NewCustomerPage() {
         </div>
 
         {/* Section 2: Subscription & Meal Plan */}
-        <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs space-y-4">
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-5 sm:p-6 card-elevated space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold uppercase tracking-wider text-stone-700">
               {isCorporate
-                ? "2. Corporate Employee Meal Plan & Rates"
+                ? "2. Corporate Employee Meal Plan & Daily Menu"
                 : "2. Meal Subscription & Rates"}
             </h2>
             {isCorporate && (
               <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase tracking-wider">
-                Bulk Employee Billing
+                Custom Menu Rates
               </span>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Meals Included
-              </label>
-              <select
-                value={formData.meals}
-                onChange={(e: any) => setFormData({ ...formData, meals: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600 cursor-pointer bg-white"
-              >
-                <option value="both">Both Lunch & Dinner</option>
-                <option value="lunch">Lunch Only</option>
-                <option value="dinner">Dinner Only</option>
-              </select>
-            </div>
+          <div className={cn("grid grid-cols-1 gap-4", isCorporate ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
+            {!isCorporate && (
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Meals Included
+                </label>
+                <select
+                  value={formData.meals}
+                  onChange={(e: any) => setFormData({ ...formData, meals: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600 cursor-pointer bg-white"
+                >
+                  <option value="both">Both Lunch & Dinner</option>
+                  <option value="lunch">Lunch Only</option>
+                  <option value="dinner">Dinner Only</option>
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">
@@ -407,112 +418,135 @@ export default function NewCustomerPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(formData.meals === "lunch" || formData.meals === "both") && (
-                  <div>
-                    <label className="block text-xs font-semibold text-indigo-900 mb-1">
-                      Daily Lunch Tiffins (Employees) *
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={formData.default_lunch_qty}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          default_lunch_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
-                    />
-                  </div>
-                )}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-indigo-900 mb-1">
+                    Default Breakfast
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.default_breakfast_qty}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        default_breakfast_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
+                  />
+                </div>
 
-                {(formData.meals === "dinner" || formData.meals === "both") && (
-                  <div>
-                    <label className="block text-xs font-semibold text-indigo-900 mb-1">
-                      Daily Dinner Tiffins (Employees) *
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={formData.default_dinner_qty}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          default_dinner_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
-                    />
-                  </div>
-                )}
+                <div>
+                  <label className="block text-xs font-semibold text-indigo-900 mb-1">
+                    Default Lunch
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.default_lunch_qty}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        default_lunch_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-indigo-900 mb-1">
+                    Default Refreshment
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.default_refreshment_qty}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        default_refreshment_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-indigo-900 mb-1">
+                    Default Dinner
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.default_dinner_qty}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        default_dinner_qty: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-stone-900 focus:outline-none focus:border-indigo-600"
+                  />
+                </div>
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                {isCorporate ? "Lunch Rate / Employee (₹)" : "Lunch Rate (₹)"}
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={formData.lunch_rate}
-                onChange={(e) => setFormData({ ...formData, lunch_rate: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                {isCorporate ? "Dinner Rate / Employee (₹)" : "Dinner Rate (₹)"}
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={formData.dinner_rate}
-                onChange={(e) => setFormData({ ...formData, dinner_rate: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                {isCorporate ? "Extra Guest Meal Rate (₹)" : "Extra Meal Rate (₹)"}
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={formData.extra_meal_rate}
-                onChange={(e) => setFormData({ ...formData, extra_meal_rate: parseFloat(e.target.value) || 0 })}
-                className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-              />
-            </div>
-          </div>
-
-          {isCorporate && (
-            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="text-stone-600 space-x-2">
-                {(formData.meals === "lunch" || formData.meals === "both") && (
-                  <span>
-                    Lunch: <strong>{formData.default_lunch_qty}</strong> × {formatCurrency(formData.lunch_rate)} ={" "}
-                    <strong>{formatCurrency(dailyLunchCost)}</strong>
-                  </span>
-                )}
-                {formData.meals === "both" && <span className="text-stone-300">|</span>}
-                {(formData.meals === "dinner" || formData.meals === "both") && (
-                  <span>
-                    Dinner: <strong>{formData.default_dinner_qty}</strong> × {formatCurrency(formData.dinner_rate)} ={" "}
-                    <strong>{formatCurrency(dailyDinnerCost)}</strong>
-                  </span>
-                )}
+          {isCorporate ? (
+            <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200/80 flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                <Building2 className="w-4 h-4" />
               </div>
-              <div className="font-extrabold text-indigo-800">
-                Est. Daily Total: {formatCurrency(estimatedDailyTotal)}
+              <div className="space-y-1 text-xs">
+                <div className="font-bold text-indigo-950">
+                  Menu &amp; Rates are managed in this company&apos;s Company Menu
+                </div>
+                <p className="text-indigo-800/80 leading-relaxed">
+                  Fixed per-meal rates are not used for corporate companies. After saving, you&apos;ll be taken straight to the <strong>Company Menu</strong> tab where you can <strong>Import from Universal Menu</strong> (Breakfast, Lunch, Dinner &amp; Refreshment) and set custom negotiated rates for this company. Each day in the Daily Register you can choose that day&apos;s menu item.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Lunch Rate (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={formData.lunch_rate}
+                  onChange={(e) => setFormData({ ...formData, lunch_rate: parseFloat(e.target.value) || 0 })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Dinner Rate (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={formData.dinner_rate}
+                  onChange={(e) => setFormData({ ...formData, dinner_rate: parseFloat(e.target.value) || 0 })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Extra Meal Rate (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={formData.extra_meal_rate}
+                  onChange={(e) => setFormData({ ...formData, extra_meal_rate: parseFloat(e.target.value) || 0 })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+                />
               </div>
             </div>
           )}

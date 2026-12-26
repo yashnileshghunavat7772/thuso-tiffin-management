@@ -60,6 +60,7 @@ export async function middleware(request: NextRequest) {
       "/api/catering",
       "/api/dashboard",
       "/api/deliveries",
+      "/api/menu",
     ];
     if (adminOnlyPrefixes.some((p) => pathname.startsWith(p))) {
       if (!isAdmin) {
@@ -83,7 +84,7 @@ export async function middleware(request: NextRequest) {
       }
       return NextResponse.next();
     }
-    if (pathname.startsWith("/api/customers/") && method !== "GET") {
+    if (pathname.startsWith("/api/customers/") && (method !== "GET" || pathname.includes("/menu"))) {
       if (!isAdmin) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }

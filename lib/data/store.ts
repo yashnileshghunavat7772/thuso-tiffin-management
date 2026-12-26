@@ -10,6 +10,10 @@ import {
   ProviderStatus,
   ProviderWithStats,
   DEFAULT_PROVIDER_ID,
+  MenuCategory,
+  UniversalMenuItem,
+  CorporateMenuItem,
+  DailyMenuOption,
   Subscription,
   DeliveryRecord,
   Invoice,
@@ -48,6 +52,8 @@ export interface StoreData {
   notifications: Notification[];
   auditLogs: AuditLog[];
   holidays: Holiday[];
+  universalMenu?: UniversalMenuItem[];
+  corporateMenu?: CorporateMenuItem[];
 }
 
 function hashProviderPassword(password: string): string {
@@ -154,6 +160,12 @@ function normalizeLocalStore(data: StoreData): StoreData {
     for (const c of data.customers) {
       if (!c.provider_id) c.provider_id = DEFAULT_PROVIDER_ID;
     }
+  }
+  if (!Array.isArray(data.universalMenu)) {
+    data.universalMenu = [];
+  }
+  if (!Array.isArray(data.corporateMenu)) {
+    data.corporateMenu = [];
   }
   return data;
 }
@@ -621,6 +633,12 @@ export async function deleteProvider(id: string): Promise<boolean> {
   store.invoices = store.invoices.filter((i) => !custIds.has(i.customer_id));
   store.payments = store.payments.filter((p) => !custIds.has(p.customer_id));
   store.notifications = store.notifications.filter((n) => !custIds.has(n.customer_id));
+  store.universalMenu = (store.universalMenu || []).filter(
+    (m) => (m.provider_id || DEFAULT_PROVIDER_ID) !== id
+  );
+  store.corporateMenu = (store.corporateMenu || []).filter(
+    (m) => !custIds.has(m.customer_id) && (m.provider_id || DEFAULT_PROVIDER_ID) !== id
+  );
   saveLocalStore(store);
   return (store.providers || []).length < prevLen;
 }
@@ -742,9 +760,9 @@ export async function updateBusinessSettings(
     (targetProviderId === DEFAULT_PROVIDER_ID
       ? store.settings
       : makeDefaultProviderSettings(
-          targetProviderId,
-          (store.providers || []).find((p) => p.id === targetProviderId)
-        ));
+        targetProviderId,
+        (store.providers || []).find((p) => p.id === targetProviderId)
+      ));
   const updated: BusinessSettings = {
     ...current,
     ...updates,
@@ -765,7 +783,9 @@ export async function updateBusinessSettings(
 interface CorporateMeta {
   type: CustomerType;
   contact_person?: string;
+  breakfast_qty?: number;
   lunch_qty?: number;
+  refreshment_qty?: number;
   dinner_qty?: number;
 }
 
@@ -782,9 +802,17 @@ function parseCorporateMeta(rawNotes?: string | null): CorporateMeta | null {
       return {
         type: parsed.type,
         contact_person: parsed.contact_person ? String(parsed.contact_person).trim() : undefined,
+        breakfast_qty:
+          parsed.breakfast_qty !== undefined
+            ? Math.max(0, Math.round(Number(parsed.breakfast_qty) || 0))
+            : undefined,
         lunch_qty:
           parsed.lunch_qty !== undefined
             ? Math.max(0, Math.round(Number(parsed.lunch_qty) || 0))
+            : undefined,
+        refreshment_qty:
+          parsed.refreshment_qty !== undefined
+            ? Math.max(0, Math.round(Number(parsed.refreshment_qty) || 0))
             : undefined,
         dinner_qty:
           parsed.dinner_qty !== undefined
@@ -792,7 +820,7 @@ function parseCorporateMeta(rawNotes?: string | null): CorporateMeta | null {
             : undefined,
       };
     }
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -822,7 +850,9 @@ function buildStoredNotes(params: {
     const payload: CorporateMeta = {
       type: "corporate",
       contact_person: corp.contact_person || undefined,
+      breakfast_qty: Math.max(0, Math.round(Number(corp.breakfast_qty ?? 0) || 0)),
       lunch_qty: Math.max(0, Math.round(Number(corp.lunch_qty ?? 0) || 0)),
+      refreshment_qty: Math.max(0, Math.round(Number(corp.refreshment_qty ?? 0) || 0)),
       dinner_qty: Math.max(0, Math.round(Number(corp.dinner_qty ?? 0) || 0)),
     };
     parts.push(`<!--CORP:${JSON.stringify(payload)}-->`);
@@ -840,9 +870,70 @@ function getCorporateDefaultQty(
   mealType: MealType
 ): number {
   if (!isCorporateCustomer(customer)) return 1;
-  const raw = mealType === "lunch" ? customer?.default_lunch_qty : customer?.default_dinner_qty;
+  const raw =
+    mealType === "breakfast"
+      ? customer?.default_breakfast_qty
+      : mealType === "refreshment"
+      ? customer?.default_refreshment_qty
+      : mealType === "lunch"
+      ? customer?.default_lunch_qty
+      : customer?.default_dinner_qty;
   const parsed = Math.round(Number(raw) || 0);
   return parsed > 0 ? parsed : 1;
+}
+
+function getMealLabel(mealType: MealType): string {
+  if (mealType === "breakfast") return "Breakfast";
+  if (mealType === "refreshment") return "Refreshment";
+  if (mealType === "dinner") return "Dinner";
+  return "Lunch";
+}
+
+function getMealDefaultRate(sub: Partial<Subscription> | null | undefined, mealType: MealType): number {
+  if (mealType === "lunch") return Number(sub?.lunch_rate ?? 60);
+  if (mealType === "dinner") return Number(sub?.dinner_rate ?? 60);
+  return 0;
+}
+
+const MENU_MARKER_RE = /<!--MENU:(\{[\s\S]*?\})-->/i;
+
+interface DeliveryMenuMeta {
+  id: string;
+  name: string;
+  source: "universal" | "company";
+}
+
+function parseDeliveryMenuMeta(notes?: string | null): DeliveryMenuMeta | null {
+  if (!notes) return null;
+  const match = notes.match(MENU_MARKER_RE);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[1]);
+    if (parsed && typeof parsed.name === "string" && typeof parsed.id === "string") {
+      return {
+        id: parsed.id,
+        name: parsed.name,
+        source: parsed.source === "company" ? "company" : "universal",
+      };
+    }
+  } catch { }
+  return null;
+}
+
+function buildDeliveryNotesWithMenu(
+  notes: string | null | undefined,
+  menuMeta?: DeliveryMenuMeta | null
+): string | null {
+  const base = String(notes || "").replace(MENU_MARKER_RE, "").trim();
+  const cleanBase = base
+    .replace(/^Menu:\s*[^|\n]+\s*\|\s*/i, "")
+    .replace(/^Menu:\s*[^\n]+$/i, "")
+    .trim();
+  if (!menuMeta || !menuMeta.id || !menuMeta.name) {
+    return cleanBase || null;
+  }
+  const readable = cleanBase ? `Menu: ${menuMeta.name} | ${cleanBase}` : `Menu: ${menuMeta.name}`;
+  return `${readable} <!--MENU:${JSON.stringify(menuMeta)}-->`;
 }
 
 function formatCustomerRecord(c: any): Customer {
@@ -864,10 +955,18 @@ function formatCustomerRecord(c: any): Customer {
     ...safeCustomer,
     customer_type: customerType,
     contact_person: corp?.contact_person ?? c.contact_person ?? undefined,
+    default_breakfast_qty:
+      customerType === "corporate"
+        ? corp?.breakfast_qty ?? (c.default_breakfast_qty !== undefined ? Math.max(0, Math.round(Number(c.default_breakfast_qty) || 0)) : 0)
+        : 0,
     default_lunch_qty:
       customerType === "corporate"
         ? corp?.lunch_qty ?? (c.default_lunch_qty !== undefined ? Math.max(0, Math.round(Number(c.default_lunch_qty) || 0)) : 1)
         : 1,
+    default_refreshment_qty:
+      customerType === "corporate"
+        ? corp?.refreshment_qty ?? (c.default_refreshment_qty !== undefined ? Math.max(0, Math.round(Number(c.default_refreshment_qty) || 0)) : 0)
+        : 0,
     default_dinner_qty:
       customerType === "corporate"
         ? corp?.dinner_qty ?? (c.default_dinner_qty !== undefined ? Math.max(0, Math.round(Number(c.default_dinner_qty) || 0)) : 1)
@@ -1009,7 +1108,9 @@ export async function createCustomer(
     company?: string;
     customer_type?: CustomerType;
     contact_person?: string;
+    default_breakfast_qty?: number;
     default_lunch_qty?: number;
+    default_refreshment_qty?: number;
     default_dinner_qty?: number;
     delivery_notes?: string;
     plan_name?: string;
@@ -1031,23 +1132,31 @@ export async function createCustomer(
 
   const isCorporate = data.customer_type === "corporate";
   const meals = data.meals || "both";
+  const defaultBreakfastQty = isCorporate
+    ? Math.max(0, Math.round(Number(data.default_breakfast_qty ?? 0) || 0))
+    : 0;
   const defaultLunchQty = isCorporate
     ? meals === "dinner"
       ? 0
-      : Math.max(1, Math.round(Number(data.default_lunch_qty ?? 1) || 1))
+      : Math.max(0, Math.round(Number(data.default_lunch_qty ?? 0) || 0))
     : 1;
+  const defaultRefreshmentQty = isCorporate
+    ? Math.max(0, Math.round(Number(data.default_refreshment_qty ?? 0) || 0))
+    : 0;
   const defaultDinnerQty = isCorporate
     ? meals === "lunch"
       ? 0
-      : Math.max(1, Math.round(Number(data.default_dinner_qty ?? 1) || 1))
+      : Math.max(0, Math.round(Number(data.default_dinner_qty ?? 0) || 0))
     : 1;
   const corporateMeta: CorporateMeta | null = isCorporate
     ? {
-        type: "corporate",
-        contact_person: data.contact_person?.trim() || undefined,
-        lunch_qty: defaultLunchQty,
-        dinner_qty: defaultDinnerQty,
-      }
+      type: "corporate",
+      contact_person: data.contact_person?.trim() || undefined,
+      breakfast_qty: defaultBreakfastQty,
+      lunch_qty: defaultLunchQty,
+      refreshment_qty: defaultRefreshmentQty,
+      dinner_qty: defaultDinnerQty,
+    }
     : null;
   const storedNotes = buildStoredNotes({
     cleanNotes: data.delivery_notes,
@@ -1183,7 +1292,9 @@ export async function createCustomer(
     company: companyValue,
     customer_type: isCorporate ? "corporate" : "individual",
     contact_person: isCorporate ? data.contact_person?.trim() || undefined : undefined,
+    default_breakfast_qty: defaultBreakfastQty,
     default_lunch_qty: defaultLunchQty,
+    default_refreshment_qty: defaultRefreshmentQty,
     default_dinner_qty: defaultDinnerQty,
     delivery_notes: storedNotes || "",
     status: "active",
@@ -1230,7 +1341,9 @@ export async function updateCustomer(
   const hasCorporateUpdate =
     updates.customer_type !== undefined ||
     updates.contact_person !== undefined ||
+    updates.default_breakfast_qty !== undefined ||
     updates.default_lunch_qty !== undefined ||
+    updates.default_refreshment_qty !== undefined ||
     updates.default_dinner_qty !== undefined;
 
   const supabase = getActiveSupabase();
@@ -1252,23 +1365,31 @@ export async function updateCustomer(
     const nextCorpMeta: CorporateMeta | null =
       nextType === "corporate"
         ? {
-            type: "corporate",
-            contact_person:
-              updates.contact_person !== undefined
-                ? updates.contact_person?.trim() || undefined
-                : existingCorp?.contact_person,
-            lunch_qty:
-              updates.default_lunch_qty !== undefined
-                ? Math.max(0, Math.round(Number(updates.default_lunch_qty) || 0))
-                : existingCorp?.lunch_qty ?? 1,
-            dinner_qty:
-              updates.default_dinner_qty !== undefined
-                ? Math.max(0, Math.round(Number(updates.default_dinner_qty) || 0))
-                : existingCorp?.dinner_qty ?? 1,
-          }
+          type: "corporate",
+          contact_person:
+            updates.contact_person !== undefined
+              ? updates.contact_person?.trim() || undefined
+              : existingCorp?.contact_person,
+          breakfast_qty:
+            updates.default_breakfast_qty !== undefined
+              ? Math.max(0, Math.round(Number(updates.default_breakfast_qty) || 0))
+              : existingCorp?.breakfast_qty ?? 0,
+          lunch_qty:
+            updates.default_lunch_qty !== undefined
+              ? Math.max(0, Math.round(Number(updates.default_lunch_qty) || 0))
+              : existingCorp?.lunch_qty ?? 1,
+          refreshment_qty:
+            updates.default_refreshment_qty !== undefined
+              ? Math.max(0, Math.round(Number(updates.default_refreshment_qty) || 0))
+              : existingCorp?.refreshment_qty ?? 0,
+          dinner_qty:
+            updates.default_dinner_qty !== undefined
+              ? Math.max(0, Math.round(Number(updates.default_dinner_qty) || 0))
+              : existingCorp?.dinner_qty ?? 1,
+        }
         : hasCorporateUpdate
-        ? { type: "individual" }
-        : existingCorp;
+          ? { type: "individual" }
+          : existingCorp;
 
     const cleanNotes =
       updates.delivery_notes !== undefined
@@ -1338,23 +1459,31 @@ export async function updateCustomer(
   const nextCorpMeta: CorporateMeta | null =
     nextType === "corporate"
       ? {
-          type: "corporate",
-          contact_person:
-            updates.contact_person !== undefined
-              ? updates.contact_person?.trim() || undefined
-              : existingCorp?.contact_person ?? existing.contact_person,
-          lunch_qty:
-            updates.default_lunch_qty !== undefined
-              ? Math.max(0, Math.round(Number(updates.default_lunch_qty) || 0))
-              : existingCorp?.lunch_qty ?? existing.default_lunch_qty ?? 1,
-          dinner_qty:
-            updates.default_dinner_qty !== undefined
-              ? Math.max(0, Math.round(Number(updates.default_dinner_qty) || 0))
-              : existingCorp?.dinner_qty ?? existing.default_dinner_qty ?? 1,
-        }
+        type: "corporate",
+        contact_person:
+          updates.contact_person !== undefined
+            ? updates.contact_person?.trim() || undefined
+            : existingCorp?.contact_person ?? existing.contact_person,
+        breakfast_qty:
+          updates.default_breakfast_qty !== undefined
+            ? Math.max(0, Math.round(Number(updates.default_breakfast_qty) || 0))
+            : existingCorp?.breakfast_qty ?? existing.default_breakfast_qty ?? 0,
+        lunch_qty:
+          updates.default_lunch_qty !== undefined
+            ? Math.max(0, Math.round(Number(updates.default_lunch_qty) || 0))
+            : existingCorp?.lunch_qty ?? existing.default_lunch_qty ?? 1,
+        refreshment_qty:
+          updates.default_refreshment_qty !== undefined
+            ? Math.max(0, Math.round(Number(updates.default_refreshment_qty) || 0))
+            : existingCorp?.refreshment_qty ?? existing.default_refreshment_qty ?? 0,
+        dinner_qty:
+          updates.default_dinner_qty !== undefined
+            ? Math.max(0, Math.round(Number(updates.default_dinner_qty) || 0))
+            : existingCorp?.dinner_qty ?? existing.default_dinner_qty ?? 1,
+      }
       : hasCorporateUpdate
-      ? { type: "individual" }
-      : existingCorp;
+        ? { type: "individual" }
+        : existingCorp;
 
   const storedNotes = buildStoredNotes({
     cleanNotes:
@@ -1428,6 +1557,7 @@ export async function deleteCustomer(
   store.invoices = store.invoices.filter((inv) => inv.customer_id !== id);
   store.payments = store.payments.filter((p) => p.customer_id !== id);
   store.notifications = store.notifications.filter((n) => n.customer_id !== id);
+  store.corporateMenu = (store.corporateMenu || []).filter((m) => m.customer_id !== id);
 
   saveLocalStore(store);
   return true;
@@ -1760,6 +1890,8 @@ export async function getDailyRegister(
   counts: Record<DeliveryStatus | "total" | "kitchenTotal", number>;
   mealDate: string;
   mealType: MealType;
+  universalMenuOptions: DailyMenuOption[];
+  defaultMenuItemId: string | null;
 }> {
   const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
   const counts: Record<DeliveryStatus | "total" | "kitchenTotal", number> = {
@@ -1779,11 +1911,13 @@ export async function getDailyRegister(
   const supabase = getActiveSupabase();
 
   if (supabase) {
-    // Run customers, subscriptions, and delivery_records queries in parallel
+    // Run customers, subscriptions, delivery_records, and menu lookups in parallel
     const [
       custRes,
       { data: subs, error: sErr },
       { data: records, error: dErr },
+      universalRes,
+      corpMenuRes,
     ] = await Promise.all([
       supabase
         .from("customers")
@@ -1800,7 +1934,64 @@ export async function getDailyRegister(
         .select("*")
         .eq("delivery_date", dateStr)
         .eq("meal_type", mealType),
+      supabase
+        .from("universal_menu_items")
+        .select("*")
+        .eq("provider_id", targetProviderId)
+        .eq("category", mealType)
+        .eq("is_active", true)
+        .order("name", { ascending: true }),
+      supabase
+        .from("corporate_menu_items")
+        .select("*")
+        .eq("provider_id", targetProviderId)
+        .eq("category", mealType)
+        .eq("is_active", true)
+        .order("name", { ascending: true }),
     ]);
+
+    const universalOptions: DailyMenuOption[] =
+      !universalRes.error && Array.isArray(universalRes.data)
+        ? universalRes.data.map((u: any) => ({
+          id: u.id,
+          name: u.name,
+          rate: Number(u.default_rate ?? 0),
+          unit: u.unit || "per plate",
+          source: "universal" as const,
+        }))
+        : [];
+    const defaultUniversalRow: any =
+      !universalRes.error && Array.isArray(universalRes.data)
+        ? universalRes.data.find((u: any) => u.is_default === true)
+        : null;
+    const defaultUniversalOption: DailyMenuOption | null = defaultUniversalRow
+      ? {
+          id: defaultUniversalRow.id,
+          name: defaultUniversalRow.name,
+          rate: Number(defaultUniversalRow.default_rate ?? 0),
+          unit: defaultUniversalRow.unit || "per plate",
+          source: "universal",
+        }
+      : null;
+    const corpMenuByCustomer = new Map<string, DailyMenuOption[]>();
+    const corpDefaultByCustomer = new Map<string, DailyMenuOption>();
+    if (!corpMenuRes.error && Array.isArray(corpMenuRes.data)) {
+      for (const cm of corpMenuRes.data as any[]) {
+        const opt: DailyMenuOption = {
+          id: cm.id,
+          name: cm.name,
+          rate: Number(cm.company_rate ?? 0),
+          unit: cm.unit || "per plate",
+          source: "company",
+        };
+        const list = corpMenuByCustomer.get(cm.customer_id) || [];
+        list.push(opt);
+        corpMenuByCustomer.set(cm.customer_id, list);
+        if (cm.is_default === true) {
+          corpDefaultByCustomer.set(cm.customer_id, opt);
+        }
+      }
+    }
 
     let activeCustomers = custRes.data;
     let cErr = custRes.error;
@@ -1852,17 +2043,38 @@ export async function getDailyRegister(
         };
 
       const record = (records || []).find((r: any) => r.customer_id === customer.id);
+      const savedMenuMeta = record ? parseDeliveryMenuMeta(record.notes) : null;
+      const isCorpCust = isCorporateCustomer(customer);
+      const rowMenuOptions: DailyMenuOption[] = isCorpCust
+        ? corpMenuByCustomer.get(customer.id) || []
+        : universalOptions;
+      const corpDefaultOption = isCorpCust
+        ? corpDefaultByCustomer.get(customer.id) || null
+        : null;
 
       let effectiveStatus: DeliveryStatus = "pending";
       let quantity = getCorporateDefaultQty(customer, mealType);
-      let price = mealType === "lunch" ? sub.lunch_rate : sub.dinner_rate;
+      let price = getMealDefaultRate(sub, mealType);
+      let selectedMenuItemId: string | null = savedMenuMeta?.id || null;
+      let selectedMenuItemName: string | null = savedMenuMeta?.name || null;
+      let selectedMenuSource: "universal" | "company" | null = savedMenuMeta?.source || null;
 
       if (record) {
         effectiveStatus = fromDbDeliveryStatus(record.status);
         quantity = isBillableDeliveryStatus(effectiveStatus)
           ? Number(record.quantity) || getCorporateDefaultQty(customer, mealType)
           : 0;
-        price = Number(record.price) || price;
+        price = record.price !== undefined && record.price !== null ? Number(record.price) : price;
+      } else if (isCorpCust && corpDefaultOption) {
+        selectedMenuItemId = corpDefaultOption.id;
+        selectedMenuItemName = corpDefaultOption.name;
+        selectedMenuSource = "company";
+        price = corpDefaultOption.rate;
+      } else if (!isCorpCust && defaultUniversalOption) {
+        selectedMenuItemId = defaultUniversalOption.id;
+        selectedMenuItemName = defaultUniversalOption.name;
+        selectedMenuSource = "universal";
+        price = defaultUniversalOption.rate;
       }
 
       counts[effectiveStatus] = (counts[effectiveStatus] || 0) + 1;
@@ -1881,6 +2093,11 @@ export async function getDailyRegister(
         effectiveStatus,
         effectivePrice: price,
         quantity,
+        selectedMenuItemId,
+        selectedMenuItemName,
+        selectedMenuSource,
+        defaultCompanyMenuItemId: corpDefaultOption?.id || null,
+        menuOptions: rowMenuOptions,
       });
     }
 
@@ -1889,11 +2106,66 @@ export async function getDailyRegister(
       counts,
       mealDate: dateStr,
       mealType,
+      universalMenuOptions: universalOptions,
+      defaultMenuItemId: defaultUniversalOption?.id || null,
     };
   }
 
   // Local fallback
   const store = loadLocalStore();
+  const activeUniversalLocal = (store.universalMenu || [])
+    .filter(
+      (u) =>
+        (u.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId &&
+        u.category === mealType &&
+        u.is_active !== false
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const universalOptionsLocal: DailyMenuOption[] = activeUniversalLocal.map((u) => ({
+    id: u.id,
+    name: u.name,
+    rate: Number(u.default_rate ?? 0),
+    unit: u.unit || "per plate",
+    source: "universal" as const,
+  }));
+  const defaultUniversalRowLocal = activeUniversalLocal.find((u) => u.is_default === true) || null;
+  const defaultUniversalOptionLocal: DailyMenuOption | null = defaultUniversalRowLocal
+    ? {
+        id: defaultUniversalRowLocal.id,
+        name: defaultUniversalRowLocal.name,
+        rate: Number(defaultUniversalRowLocal.default_rate ?? 0),
+        unit: defaultUniversalRowLocal.unit || "per plate",
+        source: "universal",
+      }
+    : null;
+
+  const corpMenuByCustomerLocal = new Map<string, DailyMenuOption[]>();
+  const corpDefaultByCustomerLocal = new Map<string, DailyMenuOption>();
+  for (const cm of store.corporateMenu || []) {
+    if (
+      (cm.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId &&
+      cm.category === mealType &&
+      cm.is_active !== false
+    ) {
+      const opt: DailyMenuOption = {
+        id: cm.id,
+        name: cm.name,
+        rate: Number(cm.company_rate ?? 0),
+        unit: cm.unit || "per plate",
+        source: "company",
+      };
+      const list = corpMenuByCustomerLocal.get(cm.customer_id) || [];
+      list.push(opt);
+      corpMenuByCustomerLocal.set(cm.customer_id, list);
+      if (cm.is_default === true) {
+        corpDefaultByCustomerLocal.set(cm.customer_id, opt);
+      }
+    }
+  }
+  corpMenuByCustomerLocal.forEach((list) =>
+    list.sort((a, b) => a.name.localeCompare(b.name))
+  );
+
   const activeCustomers = store.customers.filter(
     (c) =>
       (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId &&
@@ -1928,17 +2200,38 @@ export async function getDailyRegister(
         r.delivery_date === dateStr &&
         r.meal_type === mealType
     );
+    const savedMenuMeta = record ? parseDeliveryMenuMeta(record.notes) : null;
+    const isCorpCustLocal = isCorporateCustomer(customer);
+    const rowMenuOptions = isCorpCustLocal
+      ? corpMenuByCustomerLocal.get(customer.id) || []
+      : universalOptionsLocal;
+    const corpDefaultOptionLocal = isCorpCustLocal
+      ? corpDefaultByCustomerLocal.get(customer.id) || null
+      : null;
 
     let effectiveStatus: DeliveryStatus = "pending";
     let quantity = getCorporateDefaultQty(customer, mealType);
-    let price = mealType === "lunch" ? sub.lunch_rate : sub.dinner_rate;
+    let price = getMealDefaultRate(sub, mealType);
+    let selectedMenuItemId: string | null = savedMenuMeta?.id || null;
+    let selectedMenuItemName: string | null = savedMenuMeta?.name || null;
+    let selectedMenuSource: "universal" | "company" | null = savedMenuMeta?.source || null;
 
     if (record) {
       effectiveStatus = record.status;
       quantity = isBillableDeliveryStatus(effectiveStatus)
         ? Number(record.quantity) || getCorporateDefaultQty(customer, mealType)
         : 0;
-      price = Number(record.price) || price;
+      price = record.price !== undefined && record.price !== null ? Number(record.price) : price;
+    } else if (isCorpCustLocal && corpDefaultOptionLocal) {
+      selectedMenuItemId = corpDefaultOptionLocal.id;
+      selectedMenuItemName = corpDefaultOptionLocal.name;
+      selectedMenuSource = "company";
+      price = corpDefaultOptionLocal.rate;
+    } else if (!isCorpCustLocal && defaultUniversalOptionLocal) {
+      selectedMenuItemId = defaultUniversalOptionLocal.id;
+      selectedMenuItemName = defaultUniversalOptionLocal.name;
+      selectedMenuSource = "universal";
+      price = defaultUniversalOptionLocal.rate;
     }
 
     counts[effectiveStatus] = (counts[effectiveStatus] || 0) + 1;
@@ -1959,6 +2252,11 @@ export async function getDailyRegister(
       effectiveStatus,
       effectivePrice: price,
       quantity,
+      selectedMenuItemId,
+      selectedMenuItemName,
+      selectedMenuSource,
+      defaultCompanyMenuItemId: corpDefaultOptionLocal?.id || null,
+      menuOptions: rowMenuOptions,
     });
   }
 
@@ -1967,6 +2265,8 @@ export async function getDailyRegister(
     counts,
     mealDate: dateStr,
     mealType,
+    universalMenuOptions: universalOptionsLocal,
+    defaultMenuItemId: defaultUniversalOptionLocal?.id || null,
   };
 }
 
@@ -1978,6 +2278,9 @@ export async function updateDeliveryRecord(params: {
   quantity?: number;
   price?: number;
   notes?: string;
+  menuItemId?: string | null;
+  menuItemName?: string | null;
+  menuSource?: "universal" | "company" | null;
   updatedBy?: string;
   providerId?: string;
 }): Promise<DeliveryRecord> {
@@ -1996,18 +2299,17 @@ export async function updateDeliveryRecord(params: {
       getSubscriptionByCustomerId(params.customerId),
       dbStatus === "delivered"
         ? supabase
-            .from("delivery_records")
-            .select("status")
-            .eq("customer_id", params.customerId)
-            .eq("delivery_date", params.dateStr)
-            .eq("meal_type", params.mealType)
-            .maybeSingle()
+          .from("delivery_records")
+          .select("status")
+          .eq("customer_id", params.customerId)
+          .eq("delivery_date", params.dateStr)
+          .eq("meal_type", params.mealType)
+          .maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
 
     const existingRow = existingRes?.data;
-    const defaultPrice =
-      params.mealType === "lunch" ? sub?.lunch_rate || 60 : sub?.dinner_rate || 60;
+    const defaultPrice = getMealDefaultRate(sub, params.mealType);
 
     // CHECK (quantity > 0)
     const finalQuantity = Math.max(1, params.quantity ?? 1);
@@ -2018,6 +2320,19 @@ export async function updateDeliveryRecord(params: {
           ? sub?.extra_meal_rate || 70
           : defaultPrice;
 
+    const menuMeta: DeliveryMenuMeta | null =
+      params.menuItemId && params.menuItemName
+        ? {
+          id: params.menuItemId,
+          name: params.menuItemName,
+          source: params.menuSource === "company" ? "company" : "universal",
+        }
+        : null;
+    const finalNotes =
+      params.menuItemId !== undefined
+        ? buildDeliveryNotesWithMenu(params.notes, menuMeta)
+        : params.notes || null;
+
     const upsertPayload: any = {
       customer_id: params.customerId,
       subscription_id: sub?.id && isValidUUID(sub.id) ? sub.id : null,
@@ -2026,7 +2341,7 @@ export async function updateDeliveryRecord(params: {
       status: dbStatus,
       quantity: finalQuantity,
       price: finalPrice,
-      notes: params.notes || null,
+      notes: finalNotes,
       updated_by: params.updatedBy && isValidUUID(params.updatedBy) ? params.updatedBy : null,
       updated_at: new Date().toISOString(),
     };
@@ -2045,8 +2360,8 @@ export async function updateDeliveryRecord(params: {
     if (dbStatus === "delivered" && existingRow?.status !== "delivered") {
       await addNotification({
         customer_id: params.customerId,
-        title: `${params.mealType === "lunch" ? "Lunch" : "Dinner"} Tiffin Delivered`,
-        message: `Your ${params.mealType} meal has been marked delivered for ${params.dateStr}. Enjoy!`,
+        title: `${getMealLabel(params.mealType)} Delivered`,
+        message: `Your ${getMealLabel(params.mealType).toLowerCase()} order has been marked delivered for ${params.dateStr}. Enjoy!`,
         type: "delivery",
       });
     }
@@ -2060,8 +2375,7 @@ export async function updateDeliveryRecord(params: {
   // Local fallback
   const store = loadLocalStore();
   const sub = store.subscriptions.find((s) => s.customer_id === params.customerId);
-  const defaultPrice =
-    params.mealType === "lunch" ? sub?.lunch_rate || 60 : sub?.dinner_rate || 60;
+  const defaultPrice = getMealDefaultRate(sub, params.mealType);
 
   const isNoMeal = params.status === "no_meal" || params.status === "cancelled" || params.status === "pending";
   const finalQuantity = isNoMeal ? 0 : params.quantity !== undefined ? params.quantity : 1;
@@ -2072,6 +2386,15 @@ export async function updateDeliveryRecord(params: {
       : params.status === "extra"
         ? sub?.extra_meal_rate || 70
         : defaultPrice;
+
+  const menuMetaLocal: DeliveryMenuMeta | null =
+    params.menuItemId && params.menuItemName
+      ? {
+        id: params.menuItemId,
+        name: params.menuItemName,
+        source: params.menuSource === "company" ? "company" : "universal",
+      }
+      : null;
 
   const existingIndex = store.deliveryRecords.findIndex(
     (r) =>
@@ -2084,16 +2407,27 @@ export async function updateDeliveryRecord(params: {
   let updatedRecord: DeliveryRecord;
 
   if (existingIndex >= 0) {
+    const prevNotes = store.deliveryRecords[existingIndex].notes;
+    const nextNotes =
+      params.menuItemId !== undefined
+        ? buildDeliveryNotesWithMenu(params.notes !== undefined ? params.notes : prevNotes, menuMetaLocal) || ""
+        : params.notes !== undefined
+          ? params.notes
+          : prevNotes;
     store.deliveryRecords[existingIndex] = {
       ...store.deliveryRecords[existingIndex],
       status: params.status,
       quantity: finalQuantity,
       price: finalPrice,
-      notes: params.notes !== undefined ? params.notes : store.deliveryRecords[existingIndex].notes,
+      notes: nextNotes,
       updated_at: now,
     };
     updatedRecord = store.deliveryRecords[existingIndex];
   } else {
+    const nextNotes =
+      params.menuItemId !== undefined
+        ? buildDeliveryNotesWithMenu(params.notes, menuMetaLocal) || ""
+        : params.notes || "";
     updatedRecord = {
       id: crypto.randomUUID(),
       customer_id: params.customerId,
@@ -2103,7 +2437,7 @@ export async function updateDeliveryRecord(params: {
       status: params.status,
       quantity: finalQuantity,
       price: finalPrice,
-      notes: params.notes || "",
+      notes: nextNotes,
       created_at: now,
       updated_at: now,
     };
@@ -2127,6 +2461,9 @@ export async function saveDailyMarks(params: {
     quantity?: number;
     price?: number;
     notes?: string;
+    menuItemId?: string | null;
+    menuItemName?: string | null;
+    menuSource?: "universal" | "company" | null;
   }>;
   updatedBy?: string;
   providerId?: string;
@@ -2179,8 +2516,7 @@ export async function saveDailyMarks(params: {
     const now = new Date().toISOString();
     const upsertRows = uniqueMarks.map((m) => {
       const sub = subMap.get(m.customerId);
-      const defaultPrice =
-        params.mealType === "lunch" ? sub?.lunch_rate || 60 : sub?.dinner_rate || 60;
+      const defaultPrice = getMealDefaultRate(sub, params.mealType);
       const dbStatus = toDbDeliveryStatus(m.status);
       const finalQuantity = Math.max(1, Math.round(Number(m.quantity) || 1));
       const finalPrice =
@@ -2189,6 +2525,18 @@ export async function saveDailyMarks(params: {
           : dbStatus === "extra"
             ? sub?.extra_meal_rate || 70
             : defaultPrice;
+      const menuMeta: DeliveryMenuMeta | null =
+        m.menuItemId && m.menuItemName
+          ? {
+            id: m.menuItemId,
+            name: m.menuItemName,
+            source: m.menuSource === "company" ? "company" : "universal",
+          }
+          : null;
+      const finalNotes =
+        m.menuItemId !== undefined
+          ? buildDeliveryNotesWithMenu(m.notes, menuMeta)
+          : m.notes || null;
 
       return {
         customer_id: m.customerId,
@@ -2198,7 +2546,7 @@ export async function saveDailyMarks(params: {
         status: dbStatus,
         quantity: finalQuantity,
         price: finalPrice,
-        notes: m.notes || null,
+        notes: finalNotes,
         updated_by: params.updatedBy && isValidUUID(params.updatedBy) ? params.updatedBy : null,
         updated_at: now,
       };
@@ -2218,8 +2566,8 @@ export async function saveDailyMarks(params: {
       if (row.status === "delivered" && prevStatusMap.get(row.customer_id) !== "delivered") {
         await addNotification({
           customer_id: row.customer_id,
-          title: `${params.mealType === "lunch" ? "Lunch" : "Dinner"} Tiffin Delivered`,
-          message: `Your ${params.mealType} meal has been marked delivered for ${params.dateStr}. Enjoy!`,
+          title: `${getMealLabel(params.mealType)} Delivered`,
+          message: `Your ${getMealLabel(params.mealType).toLowerCase()} order has been marked delivered for ${params.dateStr}. Enjoy!`,
           type: "delivery",
         });
       }
@@ -2238,6 +2586,9 @@ export async function saveDailyMarks(params: {
       quantity: m.quantity,
       price: m.price,
       notes: m.notes,
+      menuItemId: m.menuItemId,
+      menuItemName: m.menuItemName,
+      menuSource: m.menuSource,
       updatedBy: params.updatedBy,
     });
   }
@@ -2292,7 +2643,12 @@ async function fetchAllDeliveryRowsInRange(
     if (options.customerId) q = q.eq("customer_id", options.customerId);
     if (options.fromDate) q = q.gte("delivery_date", options.fromDate);
     if (options.toDate) q = q.lte("delivery_date", options.toDate);
-    if (options.mealFilter === "lunch" || options.mealFilter === "dinner") {
+    if (
+      options.mealFilter === "breakfast" ||
+      options.mealFilter === "lunch" ||
+      options.mealFilter === "refreshment" ||
+      options.mealFilter === "dinner"
+    ) {
       q = q.eq("meal_type", options.mealFilter);
     }
 
@@ -2487,11 +2843,11 @@ export async function getCustomerCalendar(
       : getSubscriptionByCustomerId(customerId),
     supabase
       ? supabase
-          .from("delivery_records")
-          .select("*")
-          .eq("customer_id", customerId)
-          .gte("delivery_date", `${prefix}-01`)
-          .lte("delivery_date", endDate)
+        .from("delivery_records")
+        .select("*")
+        .eq("customer_id", customerId)
+        .gte("delivery_date", `${prefix}-01`)
+        .lte("delivery_date", endDate)
       : Promise.resolve(null),
   ]);
 
@@ -2772,8 +3128,8 @@ export async function getCustomerLifetimeSummary(
   const isCateringInv = (inv: Invoice) =>
     Boolean(
       inv.invoice_number?.startsWith("CAT-") ||
-        inv.customer?.company === "Catering Client" ||
-        inv.order_type?.toLowerCase().includes("catering")
+      inv.customer?.company === "Catering Client" ||
+      inv.order_type?.toLowerCase().includes("catering")
     );
 
   const cateringOrders = rawInvoices
@@ -2884,14 +3240,14 @@ function formatInvoiceRecord(inv: any): Invoice {
   const formattedCust = inv.customer ? formatCustomerRecord(inv.customer) : inv.customer;
   const guestCustomer = meta.guestName
     ? {
-        ...(formattedCust || {}),
-        id: formattedCust?.id || inv.customer_id,
-        customer_number: "GUEST",
-        name: meta.guestName,
-        phone: meta.guestPhone || formattedCust?.phone || "",
-        address: meta.guestAddress || "Catering / Event Order",
-        company: "One-Time Catering",
-      }
+      ...(formattedCust || {}),
+      id: formattedCust?.id || inv.customer_id,
+      customer_number: "GUEST",
+      name: meta.guestName,
+      phone: meta.guestPhone || formattedCust?.phone || "",
+      address: meta.guestAddress || "Catering / Event Order",
+      company: "One-Time Catering",
+    }
     : formattedCust;
 
   return {
@@ -4763,8 +5119,8 @@ export async function getMonthlyBusinessReport(
   const isCateringInv = (inv: Invoice) =>
     Boolean(
       inv.invoice_number?.startsWith("CAT-") ||
-        inv.customer?.company === "Catering Client" ||
-        inv.order_type?.toLowerCase().includes("catering")
+      inv.customer?.company === "Catering Client" ||
+      inv.order_type?.toLowerCase().includes("catering")
     );
 
   // Compute overview per month
@@ -5147,8 +5503,8 @@ function toCateringOrderRecord(rawInv: any): CateringOrderRecord {
     formatted.status === "cancelled"
       ? "cancelled"
       : formatted.balance_due <= 0
-      ? "completed"
-      : "confirmed";
+        ? "completed"
+        : "confirmed";
 
   return {
     id: formatted.id,
@@ -5260,8 +5616,7 @@ export async function createCateringOrder(
 
   const humanNote =
     params.notes?.trim() ||
-    `Catering Order for ${params.customerName.trim()} on ${eventDate}${
-      meta.eventTime ? ` at ${meta.eventTime}` : ""
+    `Catering Order for ${params.customerName.trim()} on ${eventDate}${meta.eventTime ? ` at ${meta.eventTime}` : ""
     }${meta.venue ? ` (${meta.venue})` : ""}`;
 
   const encodedNotes = buildNotesWithCateringMeta(humanNote, meta);
@@ -5307,7 +5662,7 @@ export async function createCateringOrder(
       created_at: new Date().toISOString(),
     };
     if (supabase) {
-      await supabase.from("payments").insert(payRow).then(() => {});
+      await supabase.from("payments").insert(payRow).then(() => { });
     } else {
       const store = loadLocalStore();
       store.payments.push(payRow as Payment);
@@ -5363,12 +5718,12 @@ export async function updateCateringOrder(
       nextMeta.stage === "cancelled"
         ? "cancelled"
         : rawInv.status === "cancelled"
-        ? Number(rawInv.balance_due) <= 0
-          ? "paid"
-          : Number(rawInv.paid_amount) > 0
-          ? "partially_paid"
-          : "issued"
-        : rawInv.status;
+          ? Number(rawInv.balance_due) <= 0
+            ? "paid"
+            : Number(rawInv.paid_amount) > 0
+              ? "partially_paid"
+              : "issued"
+          : rawInv.status;
 
     const nextPeriodDate = nextMeta.eventDate || rawInv.period_start;
 
@@ -5413,12 +5768,12 @@ export async function updateCateringOrder(
       nextMeta.stage === "cancelled"
         ? "cancelled"
         : existing.status === "cancelled"
-        ? Number(existing.balance_due) <= 0
-          ? "paid"
-          : Number(existing.paid_amount) > 0
-          ? "partially_paid"
-          : "issued"
-        : existing.status,
+          ? Number(existing.balance_due) <= 0
+            ? "paid"
+            : Number(existing.paid_amount) > 0
+              ? "partially_paid"
+              : "issued"
+          : existing.status,
     updated_at: new Date().toISOString(),
   };
   saveLocalStore(store);
@@ -5847,4 +6202,675 @@ export async function restoreStoreData(data: StoreData): Promise<StoreData> {
 
   saveLocalStore(data);
   return data;
+}
+
+// ----------------------------------------------------------------------
+// UNIVERSAL MENU & CORPORATE COMPANY MENU
+// ----------------------------------------------------------------------
+const VALID_MENU_CATEGORIES: MenuCategory[] = [
+  "breakfast",
+  "lunch",
+  "dinner",
+  "refreshment",
+];
+
+const MENU_MIGRATION_MSG =
+  "Menu tables not found in Supabase yet. Run supabase/migrations/20261226000000_universal_and_corporate_menu.sql in the Supabase SQL Editor.";
+
+function isMissingMenuSchemaError(err: any): boolean {
+  const msg = String(err?.message || err || "").toLowerCase();
+  const code = String(err?.code || "");
+  return (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    msg.includes("universal_menu_items") ||
+    msg.includes("corporate_menu_items")
+  );
+}
+
+function normalizeMenuCategory(cat?: string): MenuCategory {
+  const c = String(cat || "").trim().toLowerCase() as MenuCategory;
+  if (VALID_MENU_CATEGORIES.includes(c)) return c;
+  throw new Error("Category must be breakfast, lunch, dinner, or refreshment.");
+}
+
+function normalizeMenuRate(val: any, label: string = "Rate"): number {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`${label} must be a valid non-negative number.`);
+  }
+  return Math.round(n * 100) / 100;
+}
+
+export async function getUniversalMenu(
+  providerId: string = DEFAULT_PROVIDER_ID,
+  category?: string
+): Promise<UniversalMenuItem[]> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const supabase = getActiveSupabase();
+  const catFilter =
+    category && category !== "all" ? normalizeMenuCategory(category) : undefined;
+
+  if (supabase) {
+    let q = supabase
+      .from("universal_menu_items")
+      .select("*")
+      .eq("provider_id", targetProviderId)
+      .order("category", { ascending: true })
+      .order("name", { ascending: true });
+    if (catFilter) q = q.eq("category", catFilter);
+    const { data, error } = await q;
+    if (error) {
+      if (isMissingMenuSchemaError(error)) return [];
+      throw new Error(`Failed to fetch universal menu: ${error.message}`);
+    }
+    return (data || []).map((row: any) => ({
+      ...row,
+      default_rate: Number(row.default_rate ?? 0),
+    })) as UniversalMenuItem[];
+  }
+
+  const store = loadLocalStore();
+  let items = (store.universalMenu || []).filter(
+    (item) => (item.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+  );
+  if (catFilter) {
+    items = items.filter((item) => item.category === catFilter);
+  }
+  return items.sort(
+    (a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)
+  );
+}
+
+export async function createUniversalMenuItem(
+  input: {
+    name: string;
+    category: MenuCategory | string;
+    default_rate: number;
+    unit?: string;
+    description?: string;
+    is_active?: boolean;
+    is_default?: boolean;
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<UniversalMenuItem> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const name = String(input.name || "").trim();
+  if (!name) throw new Error("Item name is required.");
+  const category = normalizeMenuCategory(input.category);
+  const default_rate = normalizeMenuRate(input.default_rate, "Default rate");
+  const unit = String(input.unit || "per plate").trim() || "per plate";
+  const description = String(input.description || "").trim() || undefined;
+  const now = new Date().toISOString();
+  const is_default = Boolean(input.is_default);
+
+  const item: UniversalMenuItem = {
+    id: crypto.randomUUID(),
+    provider_id: targetProviderId,
+    category,
+    name,
+    default_rate,
+    unit,
+    description,
+    is_active: input.is_active !== false,
+    is_default,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    if (is_default) {
+      await supabase
+        .from("universal_menu_items")
+        .update({ is_default: false, updated_at: now })
+        .eq("provider_id", targetProviderId)
+        .eq("category", category);
+    }
+    const { data, error } = await supabase
+      .from("universal_menu_items")
+      .insert({ ...item, description: description || null })
+      .select()
+      .single();
+    if (error) {
+      if (isMissingMenuSchemaError(error)) throw new Error(MENU_MIGRATION_MSG);
+      throw new Error(`Failed to add menu item: ${error.message}`);
+    }
+    return { ...data, default_rate: Number(data.default_rate ?? 0) } as UniversalMenuItem;
+  }
+
+  const store = loadLocalStore();
+  if (is_default) {
+    store.universalMenu = (store.universalMenu || []).map((u) =>
+      (u.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId && u.category === category
+        ? { ...u, is_default: false, updated_at: now }
+        : u
+    );
+  }
+  store.universalMenu!.push(item);
+  saveLocalStore(store);
+  return item;
+}
+
+export async function updateUniversalMenuItem(
+  id: string,
+  updates: {
+    name?: string;
+    category?: MenuCategory | string;
+    default_rate?: number;
+    unit?: string;
+    description?: string | null;
+    is_active?: boolean;
+    is_default?: boolean;
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<UniversalMenuItem | null> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const cleanUpdates: Record<string, any> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (updates.name !== undefined) {
+    const trimmed = String(updates.name || "").trim();
+    if (!trimmed) throw new Error("Item name cannot be empty.");
+    cleanUpdates.name = trimmed;
+  }
+  if (updates.category !== undefined) {
+    cleanUpdates.category = normalizeMenuCategory(updates.category);
+  }
+  if (updates.default_rate !== undefined) {
+    cleanUpdates.default_rate = normalizeMenuRate(updates.default_rate, "Default rate");
+  }
+  if (updates.unit !== undefined) {
+    cleanUpdates.unit = String(updates.unit || "per plate").trim() || "per plate";
+  }
+  if (updates.description !== undefined) {
+    cleanUpdates.description = updates.description ? String(updates.description).trim() : null;
+  }
+  if (updates.is_active !== undefined) {
+    cleanUpdates.is_active = Boolean(updates.is_active);
+  }
+  if (updates.is_default !== undefined) {
+    cleanUpdates.is_default = Boolean(updates.is_default);
+  }
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    if (cleanUpdates.is_default === true) {
+      let targetCat = cleanUpdates.category;
+      if (!targetCat) {
+        const { data: existingItem } = await supabase
+          .from("universal_menu_items")
+          .select("category")
+          .eq("id", id)
+          .eq("provider_id", targetProviderId)
+          .maybeSingle();
+        targetCat = existingItem?.category;
+      }
+      if (targetCat) {
+        await supabase
+          .from("universal_menu_items")
+          .update({ is_default: false, updated_at: cleanUpdates.updated_at })
+          .eq("provider_id", targetProviderId)
+          .eq("category", targetCat)
+          .neq("id", id);
+      }
+    }
+    const { data, error } = await supabase
+      .from("universal_menu_items")
+      .update(cleanUpdates)
+      .eq("id", id)
+      .eq("provider_id", targetProviderId)
+      .select()
+      .maybeSingle();
+    if (error) {
+      if (isMissingMenuSchemaError(error)) throw new Error(MENU_MIGRATION_MSG);
+      throw new Error(`Failed to update menu item: ${error.message}`);
+    }
+    return data
+      ? ({ ...data, default_rate: Number(data.default_rate ?? 0) } as UniversalMenuItem)
+      : null;
+  }
+
+  const store = loadLocalStore();
+  const idx = (store.universalMenu || []).findIndex(
+    (item) =>
+      item.id === id &&
+      (item.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+  );
+  if (idx === -1) return null;
+  const targetCat = cleanUpdates.category || store.universalMenu![idx].category;
+  if (cleanUpdates.is_default === true) {
+    store.universalMenu = (store.universalMenu || []).map((u, i) =>
+      i !== idx &&
+      (u.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId &&
+      u.category === targetCat
+        ? { ...u, is_default: false, updated_at: cleanUpdates.updated_at }
+        : u
+    );
+  }
+  store.universalMenu![idx] = {
+    ...store.universalMenu![idx],
+    ...cleanUpdates,
+    description:
+      cleanUpdates.description === null
+        ? undefined
+        : cleanUpdates.description ?? store.universalMenu![idx].description,
+  };
+  saveLocalStore(store);
+  return store.universalMenu![idx];
+}
+
+export async function deleteUniversalMenuItem(
+  id: string,
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<boolean> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { error, count } = await supabase
+      .from("universal_menu_items")
+      .delete({ count: "exact" })
+      .eq("id", id)
+      .eq("provider_id", targetProviderId);
+    if (error) {
+      if (isMissingMenuSchemaError(error)) throw new Error(MENU_MIGRATION_MSG);
+      throw new Error(`Failed to delete menu item: ${error.message}`);
+    }
+    return (count ?? 0) > 0;
+  }
+
+  const store = loadLocalStore();
+  const prevLen = (store.universalMenu || []).length;
+  store.universalMenu = (store.universalMenu || []).filter(
+    (item) =>
+      !(
+        item.id === id &&
+        (item.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+      )
+  );
+  // Null out universal_item_id links on corporate menus while preserving company copies
+  store.corporateMenu = (store.corporateMenu || []).map((cItem) =>
+    cItem.universal_item_id === id ? { ...cItem, universal_item_id: null } : cItem
+  );
+  saveLocalStore(store);
+  return (store.universalMenu || []).length < prevLen;
+}
+
+export async function getCorporateMenu(
+  customerId: string,
+  providerId: string = DEFAULT_PROVIDER_ID,
+  category?: string
+): Promise<CorporateMenuItem[]> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const customer = await getCustomerById(customerId, targetProviderId);
+  if (!customer) return [];
+
+  const catFilter =
+    category && category !== "all" ? normalizeMenuCategory(category) : undefined;
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    let q = supabase
+      .from("corporate_menu_items")
+      .select("*")
+      .eq("customer_id", customerId)
+      .eq("provider_id", targetProviderId)
+      .order("category", { ascending: true })
+      .order("name", { ascending: true });
+    if (catFilter) q = q.eq("category", catFilter);
+    const { data, error } = await q;
+    if (error) {
+      if (isMissingMenuSchemaError(error)) return [];
+      throw new Error(`Failed to fetch company menu: ${error.message}`);
+    }
+    return (data || []).map((row: any) => ({
+      ...row,
+      default_rate: row.default_rate !== null && row.default_rate !== undefined ? Number(row.default_rate) : null,
+      company_rate: Number(row.company_rate ?? 0),
+    })) as CorporateMenuItem[];
+  }
+
+  const store = loadLocalStore();
+  let items = (store.corporateMenu || []).filter(
+    (item) =>
+      item.customer_id === customerId &&
+      (item.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+  );
+  if (catFilter) items = items.filter((item) => item.category === catFilter);
+  return items.sort(
+    (a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)
+  );
+}
+
+export async function createCorporateMenuItem(
+  customerId: string,
+  input: {
+    name: string;
+    category: MenuCategory | string;
+    company_rate: number;
+    default_rate?: number | null;
+    universal_item_id?: string | null;
+    unit?: string;
+    description?: string;
+    is_active?: boolean;
+    is_default?: boolean;
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<CorporateMenuItem> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const customer = await getCustomerById(customerId, targetProviderId);
+  if (!customer) throw new Error("Customer not found.");
+
+  const name = String(input.name || "").trim();
+  if (!name) throw new Error("Item name is required.");
+  const category = normalizeMenuCategory(input.category);
+  const company_rate = normalizeMenuRate(input.company_rate, "Company rate");
+  const default_rate =
+    input.default_rate !== undefined && input.default_rate !== null
+      ? normalizeMenuRate(input.default_rate, "Default rate")
+      : null;
+  const unit = String(input.unit || "per plate").trim() || "per plate";
+  const description = String(input.description || "").trim() || undefined;
+  const now = new Date().toISOString();
+  const is_default = Boolean(input.is_default);
+
+  const item: CorporateMenuItem = {
+    id: crypto.randomUUID(),
+    provider_id: targetProviderId,
+    customer_id: customerId,
+    universal_item_id: input.universal_item_id || null,
+    category,
+    name,
+    default_rate,
+    company_rate,
+    unit,
+    description,
+    is_active: input.is_active !== false,
+    is_default,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    if (is_default) {
+      await supabase
+        .from("corporate_menu_items")
+        .update({ is_default: false, updated_at: now })
+        .eq("customer_id", customerId)
+        .eq("provider_id", targetProviderId)
+        .eq("category", category);
+    }
+    const { data, error } = await supabase
+      .from("corporate_menu_items")
+      .insert({ ...item, description: description || null })
+      .select()
+      .single();
+    if (error) {
+      if (isMissingMenuSchemaError(error)) throw new Error(MENU_MIGRATION_MSG);
+      throw new Error(`Failed to add company menu item: ${error.message}`);
+    }
+    return {
+      ...data,
+      default_rate: data.default_rate !== null && data.default_rate !== undefined ? Number(data.default_rate) : null,
+      company_rate: Number(data.company_rate ?? 0),
+    } as CorporateMenuItem;
+  }
+
+  const store = loadLocalStore();
+  if (is_default) {
+    store.corporateMenu = (store.corporateMenu || []).map((c) =>
+      c.customer_id === customerId &&
+      (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId &&
+      c.category === category
+        ? { ...c, is_default: false, updated_at: now }
+        : c
+    );
+  }
+  store.corporateMenu!.push(item);
+  saveLocalStore(store);
+  return item;
+}
+
+export async function updateCorporateMenuItem(
+  itemId: string,
+  customerId: string,
+  updates: {
+    name?: string;
+    category?: MenuCategory | string;
+    company_rate?: number;
+    unit?: string;
+    description?: string | null;
+    is_active?: boolean;
+    is_default?: boolean;
+  },
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<CorporateMenuItem | null> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const cleanUpdates: Record<string, any> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (updates.name !== undefined) {
+    const trimmed = String(updates.name || "").trim();
+    if (!trimmed) throw new Error("Item name cannot be empty.");
+    cleanUpdates.name = trimmed;
+  }
+  if (updates.category !== undefined) {
+    cleanUpdates.category = normalizeMenuCategory(updates.category);
+  }
+  if (updates.company_rate !== undefined) {
+    cleanUpdates.company_rate = normalizeMenuRate(updates.company_rate, "Company rate");
+  }
+  if (updates.unit !== undefined) {
+    cleanUpdates.unit = String(updates.unit || "per plate").trim() || "per plate";
+  }
+  if (updates.description !== undefined) {
+    cleanUpdates.description = updates.description ? String(updates.description).trim() : null;
+  }
+  if (updates.is_active !== undefined) {
+    cleanUpdates.is_active = Boolean(updates.is_active);
+  }
+  if (updates.is_default !== undefined) {
+    cleanUpdates.is_default = Boolean(updates.is_default);
+  }
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    if (cleanUpdates.is_default === true) {
+      let targetCat = cleanUpdates.category;
+      if (!targetCat) {
+        const { data: existingItem } = await supabase
+          .from("corporate_menu_items")
+          .select("category")
+          .eq("id", itemId)
+          .eq("customer_id", customerId)
+          .eq("provider_id", targetProviderId)
+          .maybeSingle();
+        targetCat = existingItem?.category;
+      }
+      if (targetCat) {
+        await supabase
+          .from("corporate_menu_items")
+          .update({ is_default: false, updated_at: cleanUpdates.updated_at })
+          .eq("customer_id", customerId)
+          .eq("provider_id", targetProviderId)
+          .eq("category", targetCat)
+          .neq("id", itemId);
+      }
+    }
+    const { data, error } = await supabase
+      .from("corporate_menu_items")
+      .update(cleanUpdates)
+      .eq("id", itemId)
+      .eq("customer_id", customerId)
+      .eq("provider_id", targetProviderId)
+      .select()
+      .maybeSingle();
+    if (error) {
+      if (isMissingMenuSchemaError(error)) throw new Error(MENU_MIGRATION_MSG);
+      throw new Error(`Failed to update company menu item: ${error.message}`);
+    }
+    return data
+      ? ({
+        ...data,
+        default_rate: data.default_rate !== null && data.default_rate !== undefined ? Number(data.default_rate) : null,
+        company_rate: Number(data.company_rate ?? 0),
+      } as CorporateMenuItem)
+      : null;
+  }
+
+  const store = loadLocalStore();
+  const idx = (store.corporateMenu || []).findIndex(
+    (item) =>
+      item.id === itemId &&
+      item.customer_id === customerId &&
+      (item.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+  );
+  if (idx === -1) return null;
+  const targetCat = cleanUpdates.category || store.corporateMenu![idx].category;
+  if (cleanUpdates.is_default === true) {
+    store.corporateMenu = (store.corporateMenu || []).map((c, i) =>
+      i !== idx &&
+      c.customer_id === customerId &&
+      (c.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId &&
+      c.category === targetCat
+        ? { ...c, is_default: false, updated_at: cleanUpdates.updated_at }
+        : c
+    );
+  }
+  store.corporateMenu![idx] = {
+    ...store.corporateMenu![idx],
+    ...cleanUpdates,
+    description:
+      cleanUpdates.description === null
+        ? undefined
+        : cleanUpdates.description ?? store.corporateMenu![idx].description,
+  };
+  saveLocalStore(store);
+  return store.corporateMenu![idx];
+}
+
+export async function deleteCorporateMenuItem(
+  itemId: string,
+  customerId: string,
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<boolean> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { error, count } = await supabase
+      .from("corporate_menu_items")
+      .delete({ count: "exact" })
+      .eq("id", itemId)
+      .eq("customer_id", customerId)
+      .eq("provider_id", targetProviderId);
+    if (error) {
+      if (isMissingMenuSchemaError(error)) throw new Error(MENU_MIGRATION_MSG);
+      throw new Error(`Failed to remove company menu item: ${error.message}`);
+    }
+    return (count ?? 0) > 0;
+  }
+
+  const store = loadLocalStore();
+  const prevLen = (store.corporateMenu || []).length;
+  store.corporateMenu = (store.corporateMenu || []).filter(
+    (item) =>
+      !(
+        item.id === itemId &&
+        item.customer_id === customerId &&
+        (item.provider_id || DEFAULT_PROVIDER_ID) === targetProviderId
+      )
+  );
+  saveLocalStore(store);
+  return (store.corporateMenu || []).length < prevLen;
+}
+
+export async function importUniversalItemsToCorporate(
+  customerId: string,
+  selections: { universal_item_id: string; company_rate?: number }[],
+  providerId: string = DEFAULT_PROVIDER_ID
+): Promise<{ imported: CorporateMenuItem[]; skipped: number }> {
+  const targetProviderId = providerId || DEFAULT_PROVIDER_ID;
+  const customer = await getCustomerById(customerId, targetProviderId);
+  if (!customer) throw new Error("Customer not found.");
+  if (!Array.isArray(selections) || selections.length === 0) {
+    throw new Error("Please select at least one item to import.");
+  }
+
+  const [universalItems, existingCompanyItems] = await Promise.all([
+    getUniversalMenu(targetProviderId),
+    getCorporateMenu(customerId, targetProviderId),
+  ]);
+
+  const universalMap = new Map(universalItems.map((u) => [u.id, u]));
+  const existingUniversalIds = new Set(
+    existingCompanyItems
+      .map((c) => c.universal_item_id)
+      .filter((id): id is string => Boolean(id))
+  );
+
+  const now = new Date().toISOString();
+  const rowsToInsert: CorporateMenuItem[] = [];
+  let skipped = 0;
+
+  for (const sel of selections) {
+    const uItem = universalMap.get(sel.universal_item_id);
+    if (!uItem || existingUniversalIds.has(uItem.id)) {
+      skipped++;
+      continue;
+    }
+    const rate =
+      sel.company_rate !== undefined && sel.company_rate !== null && String(sel.company_rate) !== ""
+        ? normalizeMenuRate(sel.company_rate, `Rate for ${uItem.name}`)
+        : uItem.default_rate;
+    existingUniversalIds.add(uItem.id);
+    rowsToInsert.push({
+      id: crypto.randomUUID(),
+      provider_id: targetProviderId,
+      customer_id: customerId,
+      universal_item_id: uItem.id,
+      category: uItem.category,
+      name: uItem.name,
+      default_rate: uItem.default_rate,
+      company_rate: rate,
+      unit: uItem.unit || "per plate",
+      description: uItem.description,
+      is_active: true,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  if (rowsToInsert.length === 0) {
+    return { imported: [], skipped };
+  }
+
+  const supabase = getActiveSupabase();
+  if (supabase) {
+    const { data, error } = await supabase
+      .from("corporate_menu_items")
+      .insert(
+        rowsToInsert.map((r) => ({ ...r, description: r.description || null }))
+      )
+      .select();
+    if (error) {
+      if (isMissingMenuSchemaError(error)) throw new Error(MENU_MIGRATION_MSG);
+      throw new Error(`Failed to import menu items: ${error.message}`);
+    }
+    return {
+      imported: (data || []).map((row: any) => ({
+        ...row,
+        default_rate:
+          row.default_rate !== null && row.default_rate !== undefined
+            ? Number(row.default_rate)
+            : null,
+        company_rate: Number(row.company_rate ?? 0),
+      })) as CorporateMenuItem[],
+      skipped,
+    };
+  }
+
+  const store = loadLocalStore();
+  store.corporateMenu!.push(...rowsToInsert);
+  saveLocalStore(store);
+  return { imported: rowsToInsert, skipped };
 }

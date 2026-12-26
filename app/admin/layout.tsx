@@ -24,6 +24,7 @@ import {
   Sparkles,
   LogOut,
   Building2,
+  BookOpen,
 } from "lucide-react";
 import { cn, formatTodayLabelIST } from "@/lib/utils";
 import { KpiGridSkeleton } from "@/components/ui/Skeleton";
@@ -46,6 +47,11 @@ const NAV_ITEMS = [
     label: "Customers",
     href: "/admin/customers",
     icon: Users,
+  },
+  {
+    label: "Universal Menu",
+    href: "/admin/menu",
+    icon: BookOpen,
   },
   {
     label: "Subscriptions",
@@ -334,10 +340,10 @@ export default function AdminLayout({
                 href={item.href}
                 onClick={() => setMobileMenuOpen(false)}
                 className={cn(
-                  "flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all group",
+                  "flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all duration-150 group",
                   isActive
-                    ? "bg-[#d97706] text-white shadow-md shadow-amber-600/30 font-bold"
-                    : "text-stone-300 hover:bg-white/10 hover:text-white"
+                    ? "bg-gradient-to-r from-[#d97706] to-[#b45309] text-white shadow-lg shadow-amber-900/40 ring-1 ring-amber-400/30 font-bold"
+                    : "text-stone-300/90 hover:bg-white/[0.08] hover:text-white"
                 )}
               >
                 <div className="flex items-center gap-3">
@@ -430,7 +436,9 @@ export default function AdminLayout({
 
         {/* Page Content (extra bottom padding on mobile for fixed bottom nav) */}
         <main className="flex-1 px-4 pt-4 pb-24 sm:p-6 md:pb-8 max-w-7xl w-full mx-auto">
-          {children}
+          <div key={pathname} className="animate-fade-up">
+            {children}
+          </div>
         </main>
       </div>
 

@@ -1,4 +1,4 @@
-export type MealType = "lunch" | "dinner";
+export type MealType = "breakfast" | "lunch" | "refreshment" | "dinner";
 
 export type DeliveryStatus =
   | "ordered"
@@ -19,6 +19,39 @@ export type BillingType = "fixed_monthly" | "per_tiffin" | "hybrid";
 export type CustomerStatus = "active" | "paused" | "inactive";
 
 export type CustomerType = "individual" | "corporate";
+
+export type MenuCategory = "breakfast" | "lunch" | "dinner" | "refreshment";
+
+export interface UniversalMenuItem {
+  id: string;
+  provider_id: string;
+  category: MenuCategory;
+  name: string;
+  default_rate: number;
+  unit?: string;
+  description?: string;
+  is_active: boolean;
+  is_default?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CorporateMenuItem {
+  id: string;
+  provider_id: string;
+  customer_id: string;
+  universal_item_id?: string | null;
+  category: MenuCategory;
+  name: string;
+  default_rate?: number | null;
+  company_rate: number;
+  unit?: string;
+  description?: string;
+  is_active: boolean;
+  is_default?: boolean;
+  created_at: string;
+  updated_at: string;
+}
 
 export type ProviderStatus = "pending" | "active" | "rejected" | "suspended";
 
@@ -91,7 +124,9 @@ export interface Customer {
   company?: string;
   customer_type?: CustomerType;
   contact_person?: string;
+  default_breakfast_qty?: number;
   default_lunch_qty?: number;
+  default_refreshment_qty?: number;
   default_dinner_qty?: number;
   delivery_notes?: string;
   status: CustomerStatus;
@@ -260,6 +295,14 @@ export interface Holiday {
   created_at: string;
 }
 
+export interface DailyMenuOption {
+  id: string;
+  name: string;
+  rate: number;
+  unit?: string;
+  source: "universal" | "company";
+}
+
 export interface DailyRegisterRow {
   customer: Customer;
   subscription: Subscription;
@@ -267,4 +310,9 @@ export interface DailyRegisterRow {
   effectiveStatus: DeliveryStatus;
   effectivePrice: number;
   quantity: number;
+  selectedMenuItemId?: string | null;
+  selectedMenuItemName?: string | null;
+  selectedMenuSource?: "universal" | "company" | null;
+  defaultCompanyMenuItemId?: string | null;
+  menuOptions?: DailyMenuOption[];
 }

@@ -4,7 +4,9 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
   Calendar as CalendarIcon,
+  Coffee,
   Sun,
+  Cookie,
   Moon,
   Search,
   CheckCircle2,
@@ -25,7 +27,7 @@ import {
   ExternalLink,
   Building2,
 } from "lucide-react";
-import { MealType, DeliveryStatus, DailyRegisterRow } from "@/types";
+import { MealType, DeliveryStatus, DailyRegisterRow, DailyMenuOption } from "@/types";
 import {
   getDeliveryStatusDetails,
   getTodayDateIST,
@@ -41,6 +43,54 @@ interface DraftMark {
   status: DeliveryStatus;
   quantity: number;
   notes?: string;
+  price?: number;
+  menuItemId?: string | null;
+  menuItemName?: string | null;
+  menuSource?: "universal" | "company" | null;
+}
+
+const DAILY_MEAL_TABS: {
+  id: MealType;
+  label: string;
+  shortLabel: string;
+  activeText: string;
+  activeIcon: string;
+}[] = [
+  {
+    id: "breakfast",
+    label: "Breakfast",
+    shortLabel: "Breakfast",
+    activeText: "text-amber-700",
+    activeIcon: "text-amber-500",
+  },
+  {
+    id: "lunch",
+    label: "Lunch",
+    shortLabel: "Lunch",
+    activeText: "text-emerald-700",
+    activeIcon: "text-emerald-600",
+  },
+  {
+    id: "refreshment",
+    label: "Refreshment",
+    shortLabel: "Refreshment",
+    activeText: "text-rose-700",
+    activeIcon: "text-rose-500",
+  },
+  {
+    id: "dinner",
+    label: "Dinner",
+    shortLabel: "Dinner",
+    activeText: "text-blue-700",
+    activeIcon: "text-blue-500",
+  },
+];
+
+function MealTabIcon({ meal, className }: { meal: MealType; className?: string }) {
+  if (meal === "breakfast") return <Coffee className={className} />;
+  if (meal === "lunch") return <Sun className={className} />;
+  if (meal === "refreshment") return <Cookie className={className} />;
+  return <Moon className={className} />;
 }
 
 export default function DailyRegisterPage() {
@@ -56,7 +106,12 @@ export default function DailyRegisterPage() {
   const [registerData, setRegisterData] = useState<{
     rows: DailyRegisterRow[];
     counts: any;
+    universalMenuOptions?: DailyMenuOption[];
+    defaultMenuItemId?: string | null;
   } | null>(null);
+  const [savingDefaultMenu, setSavingDefaultMenu] = useState(false);
+  const [selectedCorpDefaultId, setSelectedCorpDefaultId] = useState<string>("");
+  const [savingCorpDefaultMenu, setSavingCorpDefaultMenu] = useState(false);
 
   // Staged local changes keyed strictly by customer.id (prevents duplicates & enables "Save My Marks")
   const [draftMarks, setDraftMarks] = useState<Record<string, DraftMark>>({});
@@ -70,7 +125,14 @@ export default function DailyRegisterPage() {
       const qDate = sp.get("date");
       const qMeal = sp.get("meal");
       if (qDate) setSelectedDate(qDate);
-      if (qMeal === "lunch" || qMeal === "dinner") setSelectedMeal(qMeal);
+      if (
+        qMeal === "breakfast" ||
+        qMeal === "lunch" ||
+        qMeal === "refreshment" ||
+        qMeal === "dinner"
+      ) {
+        setSelectedMeal(qMeal);
+      }
     }
   }, []);
 
@@ -110,6 +172,19 @@ export default function DailyRegisterPage() {
     fetchRegister(selectedDate, selectedMeal);
   }, [selectedDate, selectedMeal]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (dirtyCount > 0 && !saving) {
+          handleSaveMarks();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   // Compute effective rows merging saved DB rows + unsaved local draftMarks
   const mergedRows = useMemo(() => {
     return (registerData?.rows || []).map((row) => {
@@ -117,13 +192,37 @@ export default function DailyRegisterPage() {
       if (!draft) {
         return { ...row, isDirty: false };
       }
+      const nextMenuId =
+        draft.menuItemId !== undefined
+          ? draft.menuItemId
+          : row.selectedMenuItemId ?? null;
+      const nextMenuName =
+        draft.menuItemName !== undefined
+          ? draft.menuItemName
+          : row.selectedMenuItemName ?? null;
+      const nextMenuSource =
+        draft.menuSource !== undefined
+          ? draft.menuSource
+          : row.selectedMenuSource ?? null;
+      const nextPrice =
+        draft.price !== undefined ? draft.price : row.effectivePrice;
+
+      const isMenuChanged =
+        (nextMenuId || null) !== (row.selectedMenuItemId || null) ||
+        (draft.price !== undefined && draft.price !== row.effectivePrice);
+
       return {
         ...row,
         effectiveStatus: draft.status,
+        effectivePrice: nextPrice,
         quantity: draft.quantity,
+        selectedMenuItemId: nextMenuId,
+        selectedMenuItemName: nextMenuName,
+        selectedMenuSource: nextMenuSource,
         isDirty:
           draft.status !== row.effectiveStatus ||
-          draft.quantity !== row.quantity,
+          draft.quantity !== row.quantity ||
+          isMenuChanged,
       };
     });
   }, [registerData, draftMarks]);
@@ -138,11 +237,235 @@ export default function DailyRegisterPage() {
   const getDefaultQty = (row: DailyRegisterRow) => {
     if (row.customer.customer_type !== "corporate") return 1;
     const raw =
-      selectedMeal === "lunch"
+      selectedMeal === "breakfast"
+        ? row.customer.default_breakfast_qty
+        : selectedMeal === "refreshment"
+        ? row.customer.default_refreshment_qty
+        : selectedMeal === "lunch"
         ? row.customer.default_lunch_qty
         : row.customer.default_dinner_qty;
     const parsed = Math.round(Number(raw) || 0);
     return parsed > 0 ? parsed : 1;
+  };
+
+  const universalMenuOptions = registerData?.universalMenuOptions || [];
+  const defaultMenuItemId = registerData?.defaultMenuItemId || null;
+
+  const handleSetDefaultMenuForIndividuals = async (nextItemId: string) => {
+    setSavingDefaultMenu(true);
+    try {
+      const targetId = nextItemId || defaultMenuItemId;
+      if (!targetId) return;
+      const res = await fetch(`/api/menu/${targetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_default: Boolean(nextItemId) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data?.error || "Could not save default menu item", "error");
+        return;
+      }
+
+      const pickedItem = nextItemId
+        ? universalMenuOptions.find((o) => o.id === nextItemId)
+        : null;
+      showToast(
+        pickedItem
+          ? `Default ${selectedMeal} for individuals set to "${pickedItem.name}" (${formatCurrency(pickedItem.rate)})`
+          : `Cleared default ${selectedMeal} menu for individuals`
+      );
+      await fetchRegister(selectedDate, selectedMeal);
+    } catch (err: any) {
+      showToast(err.message || "Error updating default menu", "error");
+    } finally {
+      setSavingDefaultMenu(false);
+    }
+  };
+
+  const handleApplyDefaultToIndividuals = () => {
+    if (!defaultMenuItemId) {
+      showToast(`Pick a default ${selectedMeal} menu item first`, "info");
+      return;
+    }
+    const picked = universalMenuOptions.find((o) => o.id === defaultMenuItemId);
+    if (!picked) return;
+
+    let applied = 0;
+    setDraftMarks((prev) => {
+      const next = { ...prev };
+      for (const row of mergedRows) {
+        if (row.customer.customer_type === "corporate") continue;
+        const st = row.effectiveStatus;
+        if (st === "no_meal" || st === "not_taken" || st === "cancelled") continue;
+        const qty = st === "pending" ? 0 : Math.max(1, row.quantity || 1);
+        next[row.customer.id] = {
+          status: st,
+          quantity: qty,
+          price: picked.rate,
+          menuItemId: picked.id,
+          menuItemName: picked.name,
+          menuSource: "universal",
+          notes: prev[row.customer.id]?.notes,
+        };
+        applied++;
+      }
+      return next;
+    });
+    showToast(
+      `Applied "${picked.name}" (${formatCurrency(picked.rate)}) to ${applied} individual customer(s). Click Save My Marks to save.`
+    );
+  };
+
+  const corporateRows = useMemo(
+    () => (registerData?.rows || []).filter((r) => r.customer.customer_type === "corporate"),
+    [registerData]
+  );
+
+  useEffect(() => {
+    if (corporateRows.length === 0) {
+      setSelectedCorpDefaultId("");
+      return;
+    }
+    if (!corporateRows.some((r) => r.customer.id === selectedCorpDefaultId)) {
+      setSelectedCorpDefaultId(corporateRows[0].customer.id);
+    }
+  }, [corporateRows, selectedCorpDefaultId]);
+
+  const activeCorpRow = useMemo(
+    () => corporateRows.find((r) => r.customer.id === selectedCorpDefaultId) || null,
+    [corporateRows, selectedCorpDefaultId]
+  );
+
+  const handleSetDefaultMenuForCorporate = async (corpCustomerId: string, nextItemId: string) => {
+    const corpRow = corporateRows.find((r) => r.customer.id === corpCustomerId);
+    if (!corpRow) return;
+    const currentDefaultId = corpRow.defaultCompanyMenuItemId || null;
+    const targetItemId = nextItemId || currentDefaultId;
+    if (!targetItemId) return;
+
+    setSavingCorpDefaultMenu(true);
+    try {
+      const res = await fetch(`/api/customers/${corpCustomerId}/menu/${targetItemId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_default: Boolean(nextItemId) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data?.error || "Could not save corporate default menu", "error");
+        return;
+      }
+      const pickedItem = nextItemId
+        ? (corpRow.menuOptions || []).find((o) => o.id === nextItemId)
+        : null;
+      showToast(
+        pickedItem
+          ? `Default ${selectedMeal} for ${corpRow.customer.name} set to "${pickedItem.name}" (${formatCurrency(pickedItem.rate)})`
+          : `Cleared default ${selectedMeal} menu for ${corpRow.customer.name}`
+      );
+      await fetchRegister(selectedDate, selectedMeal);
+    } catch (err: any) {
+      showToast(err.message || "Error updating corporate default menu", "error");
+    } finally {
+      setSavingCorpDefaultMenu(false);
+    }
+  };
+
+  const handleApplyDefaultToCorporate = () => {
+    if (!activeCorpRow || !activeCorpRow.defaultCompanyMenuItemId) {
+      showToast(`Pick a default ${selectedMeal} item for this company first`, "info");
+      return;
+    }
+    const picked = (activeCorpRow.menuOptions || []).find(
+      (o) => o.id === activeCorpRow.defaultCompanyMenuItemId
+    );
+    if (!picked) return;
+    const currentMerged = mergedRows.find((r) => r.customer.id === activeCorpRow.customer.id);
+    const st = currentMerged?.effectiveStatus || "pending";
+    const qty = st === "pending" ? 0 : Math.max(1, currentMerged?.quantity || getDefaultQty(activeCorpRow));
+    setDraftMarks((prev) => ({
+      ...prev,
+      [activeCorpRow.customer.id]: {
+        status: st,
+        quantity: qty,
+        price: picked.rate,
+        menuItemId: picked.id,
+        menuItemName: picked.name,
+        menuSource: "company",
+        notes: prev[activeCorpRow.customer.id]?.notes,
+      },
+    }));
+    showToast(
+      `Applied "${picked.name}" (${formatCurrency(picked.rate)}) to ${activeCorpRow.customer.name}. Click Save My Marks to save.`
+    );
+  };
+
+  // Pick Menu of the Day for any row (corporate company item or universal menu item for individual)
+  const handleSelectMenuOfDay = (
+    customerId: string,
+    selectedValue: string,
+    options: DailyMenuOption[]
+  ) => {
+    const existingRow = (registerData?.rows || []).find(
+      (r) => r.customer.id === customerId
+    );
+    const currentMerged = mergedRows.find((r) => r.customer.id === customerId);
+    if (!existingRow || !currentMerged) return;
+
+    const defaultQty = getDefaultQty(existingRow);
+    const defaultPlanPrice =
+      selectedMeal === "lunch"
+        ? Number(existingRow.subscription?.lunch_rate ?? 60)
+        : selectedMeal === "dinner"
+        ? Number(existingRow.subscription?.dinner_rate ?? 60)
+        : 0;
+
+    // Preserve active status, or mark ordered immediately when picking a menu item on a pending row
+    const nextStatus: DeliveryStatus =
+      currentMerged.effectiveStatus === "pending" && selectedValue
+        ? "ordered"
+        : currentMerged.effectiveStatus;
+    const isInactive =
+      nextStatus === "no_meal" ||
+      nextStatus === "not_taken" ||
+      nextStatus === "cancelled" ||
+      nextStatus === "pending";
+    const nextQty = isInactive
+      ? 0
+      : Math.max(1, currentMerged.quantity || defaultQty);
+
+    if (!selectedValue) {
+      setDraftMarks((prev) => ({
+        ...prev,
+        [customerId]: {
+          status: currentMerged.effectiveStatus,
+          quantity: currentMerged.quantity,
+          price: defaultPlanPrice,
+          menuItemId: null,
+          menuItemName: null,
+          menuSource: null,
+          notes: prev[customerId]?.notes,
+        },
+      }));
+      return;
+    }
+
+    const picked = options.find((o) => o.id === selectedValue);
+    if (!picked) return;
+
+    setDraftMarks((prev) => ({
+      ...prev,
+      [customerId]: {
+        status: nextStatus,
+        quantity: nextQty,
+        price: picked.rate,
+        menuItemId: picked.id,
+        menuItemName: picked.name,
+        menuSource: picked.source,
+        notes: prev[customerId]?.notes,
+      },
+    }));
   };
 
   // Stage a local preference mark
@@ -189,11 +512,31 @@ export default function DailyRegisterPage() {
 
     setDraftMarks((prev) => {
       const next = { ...prev };
+      const prevDraft = prev[customerId];
+      const keepMenuId =
+        prevDraft?.menuItemId !== undefined
+          ? prevDraft.menuItemId
+          : existingRow?.selectedMenuItemId ?? null;
+      const keepMenuName =
+        prevDraft?.menuItemName !== undefined
+          ? prevDraft.menuItemName
+          : existingRow?.selectedMenuItemName ?? null;
+      const keepMenuSource =
+        prevDraft?.menuSource !== undefined
+          ? prevDraft.menuSource
+          : existingRow?.selectedMenuSource ?? null;
+      const keepPrice =
+        prevDraft?.price !== undefined ? prevDraft.price : existingRow?.effectivePrice;
+      const menuUnchanged =
+        (keepMenuId || null) === (existingRow?.selectedMenuItemId || null) &&
+        keepPrice === existingRow?.effectivePrice;
+
       // If reverting back to exact saved DB state, remove from dirty map
       if (
         existingRow &&
         existingRow.effectiveStatus === finalStatus &&
         existingRow.quantity === nextQty &&
+        menuUnchanged &&
         notes === undefined
       ) {
         delete next[customerId];
@@ -228,6 +571,10 @@ export default function DailyRegisterPage() {
           status: finalStatus,
           quantity: nextQty,
           notes: notes !== undefined ? notes : autoNote,
+          price: keepPrice,
+          menuItemId: keepMenuId,
+          menuItemName: keepMenuName,
+          menuSource: keepMenuSource,
         };
       }
       return next;
@@ -247,6 +594,10 @@ export default function DailyRegisterPage() {
         customerId: r.customer.id,
         status: r.effectiveStatus,
         quantity: r.quantity,
+        price: draftMarks[r.customer.id]?.price,
+        menuItemId: draftMarks[r.customer.id]?.menuItemId,
+        menuItemName: draftMarks[r.customer.id]?.menuItemName,
+        menuSource: draftMarks[r.customer.id]?.menuSource,
         notes: draftMarks[r.customer.id]?.notes,
       }));
 
@@ -305,7 +656,16 @@ export default function DailyRegisterPage() {
       // Include any other unsaved marks + flip all ordered/extra rows to delivered in ONE batch
       const marksMap = new Map<
         string,
-        { customerId: string; status: DeliveryStatus; quantity: number; notes?: string }
+        {
+          customerId: string;
+          status: DeliveryStatus;
+          quantity: number;
+          price?: number;
+          menuItemId?: string | null;
+          menuItemName?: string | null;
+          menuSource?: "universal" | "company" | null;
+          notes?: string;
+        }
       >();
 
       for (const r of dirtyList) {
@@ -313,6 +673,10 @@ export default function DailyRegisterPage() {
           customerId: r.customer.id,
           status: r.effectiveStatus,
           quantity: r.quantity,
+          price: draftMarks[r.customer.id]?.price,
+          menuItemId: draftMarks[r.customer.id]?.menuItemId,
+          menuItemName: draftMarks[r.customer.id]?.menuItemName,
+          menuSource: draftMarks[r.customer.id]?.menuSource,
           notes: draftMarks[r.customer.id]?.notes,
         });
       }
@@ -323,6 +687,19 @@ export default function DailyRegisterPage() {
             customerId: r.customer.id,
             status: "delivered",
             quantity: Math.max(1, r.quantity || 1),
+            price: draftMarks[r.customer.id]?.price ?? r.effectivePrice,
+            menuItemId:
+              draftMarks[r.customer.id]?.menuItemId !== undefined
+                ? draftMarks[r.customer.id]?.menuItemId
+                : r.selectedMenuItemId,
+            menuItemName:
+              draftMarks[r.customer.id]?.menuItemName !== undefined
+                ? draftMarks[r.customer.id]?.menuItemName
+                : r.selectedMenuItemName,
+            menuSource:
+              draftMarks[r.customer.id]?.menuSource !== undefined
+                ? draftMarks[r.customer.id]?.menuSource
+                : r.selectedMenuSource,
             notes: "Marked delivered in handover",
           });
         }
@@ -472,6 +849,81 @@ export default function DailyRegisterPage() {
       r.effectiveStatus === "not_taken" ||
       r.effectiveStatus === "cancelled"
   ).length;
+  const pendingVotesCount = mergedRows.filter((r) => r.effectiveStatus === "pending").length;
+  const markedCount = Math.max(0, mergedRows.length - pendingVotesCount);
+  const markedPct =
+    mergedRows.length > 0 ? Math.round((markedCount / mergedRows.length) * 100) : 0;
+
+  const handleMarkPendingYes = () => {
+    const pendingRows = mergedRows.filter((r) => r.effectiveStatus === "pending");
+    if (pendingRows.length === 0) {
+      showToast("No pending customers left to mark.", "info");
+      return;
+    }
+    setDraftMarks((prev) => {
+      const next = { ...prev };
+      for (const row of pendingRows) {
+        const defQty = getDefaultQty(row);
+        const isCorpRow = row.customer.customer_type === "corporate";
+        next[row.customer.id] = {
+          status: "ordered",
+          quantity: defQty,
+          price: prev[row.customer.id]?.price ?? row.effectivePrice,
+          menuItemId:
+            prev[row.customer.id]?.menuItemId !== undefined
+              ? prev[row.customer.id]?.menuItemId
+              : row.selectedMenuItemId ?? null,
+          menuItemName:
+            prev[row.customer.id]?.menuItemName !== undefined
+              ? prev[row.customer.id]?.menuItemName
+              : row.selectedMenuItemName ?? null,
+          menuSource:
+            prev[row.customer.id]?.menuSource !== undefined
+              ? prev[row.customer.id]?.menuSource
+              : row.selectedMenuSource ?? null,
+          notes: isCorpRow
+            ? `Corporate order (YES - ${defQty} employee tiffins)`
+            : "Order placed (YES - 1 tiffin)",
+        };
+      }
+      return next;
+    });
+    showToast(
+      `Staged ${pendingRows.length} pending customer(s) as YES! Flip any opt-outs to NO, then click Save My Marks.`
+    );
+  };
+  const estMealBilling = mergedRows.reduce((sum, r) => {
+    const st = r.effectiveStatus;
+    if (st !== "ordered" && st !== "delivered" && st !== "extra") return sum;
+    const isCorpRow = r.customer.customer_type === "corporate";
+    const defQty = getDefaultQty(r);
+    const activeQty = Math.max(1, r.quantity || defQty);
+    const defPlanRate =
+      selectedMeal === "lunch"
+        ? Number(r.subscription?.lunch_rate ?? 60)
+        : selectedMeal === "dinner"
+        ? Number(r.subscription?.dinner_rate ?? 60)
+        : 0;
+    const regRate = Number(r.effectivePrice ?? defPlanRate);
+    const exRate = Number(r.subscription?.extra_meal_rate ?? 70);
+    if (r.selectedMenuItemId) return sum + activeQty * regRate;
+    if (isCorpRow) {
+      return st === "extra" && activeQty > defQty
+        ? sum + defQty * regRate + (activeQty - defQty) * exRate
+        : sum + activeQty * regRate;
+    }
+    return sum + (activeQty > 1 ? regRate + (activeQty - 1) * exRate : regRate);
+  }, 0);
+  const mealUnitLabel =
+    selectedMeal === "breakfast"
+      ? "Breakfast Items"
+      : selectedMeal === "refreshment"
+      ? "Refreshments"
+      : selectedMeal === "dinner"
+      ? "Dinner Tiffins"
+      : "Lunch Tiffins";
+  const hasActiveFilters =
+    searchQuery.trim() !== "" || typeFilter !== "all" || statusFilter !== "all";
 
   return (
     <div className="space-y-6 pb-36 md:pb-24">
@@ -534,41 +986,80 @@ export default function DailyRegisterPage() {
       </div>
 
       {/* PROMINENT KITCHEN PREPARATION TOTALS BANNER */}
-      <div className="bg-gradient-to-r from-thuso-800 to-thuso-900 text-white rounded-3xl p-5 sm:p-6 shadow-md">
+      <div className="hero-charcoal text-white rounded-3xl p-5 sm:p-6 shadow-xl border border-stone-700/70">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 text-[11px] font-bold tracking-wide">
               <Utensils className="w-3.5 h-3.5" />
               <span>Kitchen Order Count — {formatDate(selectedDate)}</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-              {yesOrdersTiffins} {selectedMeal.toUpperCase()} Tiffins Active
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span>{yesOrdersTiffins} {mealUnitLabel} Active</span>
+              {estMealBilling > 0 && (
+                <span className="text-sm sm:text-base font-bold text-[#E5A93C] tabular-nums">
+                  Est. {formatCurrency(estMealBilling)}
+                </span>
+              )}
             </h2>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-stone-300">
-              <span className="px-2 py-0.5 rounded-md bg-white/10 font-semibold text-white">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-200">
+              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/15 font-semibold text-white">
                 {orderedCount} Ordered (YES)
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 font-semibold text-emerald-200">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 font-semibold text-emerald-200">
                 {deliveredCount} Delivered
               </span>
               {corporateOrdersTiffins > 0 && (
-                <span className="px-2 py-0.5 rounded-md bg-indigo-500/30 font-semibold text-indigo-100">
-                  {corporateOrdersTiffins} Corporate Employee Tiffins
+                <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/25 border border-indigo-400/35 font-semibold text-indigo-100">
+                  {corporateOrdersTiffins} Corporate Employee
                 </span>
               )}
               {extraCount > 0 && (
-                <span className="px-2 py-0.5 rounded-md bg-sky-500/20 font-semibold text-sky-200">
+                <span className="px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/30 font-semibold text-sky-200">
                   {extraCount} Extra
                 </span>
               )}
-              <span className="px-2 py-0.5 rounded-md bg-white/5 text-stone-300">
+              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-stone-300">
                 {noVotesCount} NO / Cancelled
               </span>
             </div>
+            {/* Poll Completion Progress Bar */}
+            {mergedRows.length > 0 && (
+              <div className="pt-2 max-w-md space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-stone-300 tabular-nums">
+                  <span>
+                    Marked: <strong className="text-white">{markedCount} / {mergedRows.length}</strong> ({markedPct}%)
+                  </span>
+                  <span className={pendingVotesCount > 0 ? "text-amber-300" : "text-emerald-300"}>
+                    {pendingVotesCount > 0 ? `${pendingVotesCount} pending` : "All caught up ✓"}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all duration-300",
+                      pendingVotesCount === 0 ? "bg-emerald-400" : "bg-amber-400"
+                    )}
+                    style={{ width: `${markedPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-2.5">
+            {pendingVotesCount > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkPendingYes}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-xs sm:text-sm transition-all"
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                <span>Mark Pending YES ({pendingVotesCount})</span>
+              </button>
+            )}
+
             {dirtyCount > 0 && (
               <button
                 type="button"
@@ -595,7 +1086,8 @@ export default function DailyRegisterPage() {
       </div>
 
       {/* Date & Meal Selector Controls */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white border border-stone-200/80 rounded-2xl p-4 sm:p-5 card-elevated space-y-3.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         {/* Date Navigator */}
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -640,41 +1132,160 @@ export default function DailyRegisterPage() {
           </button>
         </div>
 
-        {/* Meal Selector Tabs (Lunch vs Dinner) */}
-        <div className="flex items-center p-1 rounded-xl bg-stone-100 border border-stone-200 self-start md:self-auto">
-          <button
-            type="button"
-            onClick={() => tryChangeMeal("lunch")}
-            className={cn(
-              "flex items-center gap-2 px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all",
-              selectedMeal === "lunch"
-                ? "bg-white text-amber-700 shadow-sm"
-                : "text-stone-600 hover:text-stone-900"
-            )}
-          >
-            <Sun className={cn("w-4 h-4", selectedMeal === "lunch" ? "text-amber-500" : "text-stone-400")} />
-            <span>Lunch Orders</span>
-          </button>
+        {/* Meal Selector Tabs (Breakfast, Lunch, Refreshment, Dinner) */}
+        <div className="grid grid-cols-4 md:flex items-center gap-1 p-1 rounded-xl bg-stone-100 border border-stone-200 w-full md:w-auto">
+          {DAILY_MEAL_TABS.map((tab) => {
+            const active = selectedMeal === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => tryChangeMeal(tab.id)}
+                className={cn(
+                  "flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-sm font-bold transition-all whitespace-nowrap",
+                  active
+                    ? cn("bg-white shadow-sm", tab.activeText)
+                    : "text-stone-600 hover:text-stone-900"
+                )}
+              >
+                <MealTabIcon
+                  meal={tab.id}
+                  className={cn("w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0", active ? tab.activeIcon : "text-stone-400")}
+                />
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => tryChangeMeal("dinner")}
-            className={cn(
-              "flex items-center gap-2 px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all",
-              selectedMeal === "dinner"
-                ? "bg-white text-blue-700 shadow-sm"
-                : "text-stone-600 hover:text-stone-900"
+        {/* Compact 2-Column Defaults Strip (Individuals + Corporate side-by-side) */}
+        <div
+          className={cn(
+            "pt-3 border-t border-stone-100 grid gap-2.5 text-xs",
+            corporateRows.length > 0 && activeCorpRow
+              ? "grid-cols-1 lg:grid-cols-2"
+              : "grid-cols-1"
+          )}
+        >
+          {/* Individuals Default */}
+          <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+              <span className="inline-flex items-center gap-1.5 font-bold text-amber-950 whitespace-nowrap">
+                <MealTabIcon meal={selectedMeal} className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span className="capitalize">Individual Default:</span>
+              </span>
+
+              {universalMenuOptions.length > 0 ? (
+                <select
+                  value={defaultMenuItemId || ""}
+                  disabled={savingDefaultMenu}
+                  onChange={(e) => handleSetDefaultMenuForIndividuals(e.target.value)}
+                  aria-label={`Default ${selectedMeal} menu for individual customers`}
+                  className="flex-1 min-w-[160px] max-w-[260px] px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none cursor-pointer disabled:opacity-60"
+                >
+                  <option value="">None (use plan rate)</option>
+                  {universalMenuOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.name} — {formatCurrency(opt.rate)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Link
+                  href="/admin/menu"
+                  className="text-amber-800 font-semibold hover:underline"
+                >
+                  + Add {selectedMeal} in Universal Menu →
+                </Link>
+              )}
+            </div>
+
+            {defaultMenuItemId && (
+              <button
+                type="button"
+                onClick={handleApplyDefaultToIndividuals}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 text-[11px] font-bold transition-colors whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                <span>Apply All</span>
+              </button>
             )}
-          >
-            <Moon className={cn("w-4 h-4", selectedMeal === "dinner" ? "text-blue-500" : "text-stone-400")} />
-            <span>Dinner Orders</span>
-          </button>
+          </div>
+
+          {/* Corporate Default */}
+          {corporateRows.length > 0 && activeCorpRow && (
+            <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950 whitespace-nowrap">
+                  <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  <span>Corporate:</span>
+                </span>
+
+                {corporateRows.length > 1 ? (
+                  <select
+                    value={selectedCorpDefaultId}
+                    onChange={(e) => setSelectedCorpDefaultId(e.target.value)}
+                    aria-label="Select corporate company"
+                    className="px-2 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-bold text-indigo-950 focus:outline-none cursor-pointer max-w-[140px]"
+                  >
+                    {corporateRows.map((cr) => (
+                      <option key={cr.customer.id} value={cr.customer.id}>
+                        {cr.customer.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-md bg-white text-indigo-900 border border-indigo-200 font-bold truncate max-w-[120px]">
+                    {activeCorpRow.customer.name}
+                  </span>
+                )}
+
+                {(activeCorpRow.menuOptions || []).length > 0 ? (
+                  <select
+                    value={activeCorpRow.defaultCompanyMenuItemId || ""}
+                    disabled={savingCorpDefaultMenu}
+                    onChange={(e) =>
+                      handleSetDefaultMenuForCorporate(activeCorpRow.customer.id, e.target.value)
+                    }
+                    aria-label={`Default ${selectedMeal} menu for ${activeCorpRow.customer.name}`}
+                    className="flex-1 min-w-[150px] max-w-[230px] px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none cursor-pointer disabled:opacity-60"
+                  >
+                    <option value="">None (manual)</option>
+                    {(activeCorpRow.menuOptions || []).map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.name} — {formatCurrency(opt.rate)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <Link
+                    href={`/admin/customers/${activeCorpRow.customer.id}?tab=menu`}
+                    className="text-indigo-700 font-semibold hover:underline truncate"
+                  >
+                    + Setup Company Menu →
+                  </Link>
+                )}
+              </div>
+
+              {activeCorpRow.defaultCompanyMenuItemId && (
+                <button
+                  type="button"
+                  onClick={handleApplyDefaultToCorporate}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors whitespace-nowrap"
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>Apply</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Mode Switcher, Search & Status Filter */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+      {/* Mode Switcher, Search & Quick Filter Chips */}
+      <div className="bg-white border border-stone-200/80 rounded-2xl p-4 card-elevated space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -682,91 +1293,148 @@ export default function DailyRegisterPage() {
               placeholder="Search customer by name, phone, or THU ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+              className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as "all" | "individual" | "corporate")}
-            className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 cursor-pointer"
-          >
-            <option value="all">All Types</option>
-            <option value="individual">Individual</option>
-            <option value="corporate">Corporate Companies</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <span className="text-stone-500">Mode:</span>
+            <button
+              type="button"
+              onClick={() => setActiveTabMode("poll")}
+              className={cn(
+                "px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
+                activeTabMode === "poll"
+                  ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
+                  : "bg-white border-stone-200 text-stone-700 hover:bg-stone-50"
+              )}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>WhatsApp Poll</span>
+            </button>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 cursor-pointer"
-          >
-            <option value="all">All Statuses ({mergedRows.length})</option>
-            <option value="yes">All Active (YES / Delivered / Extra)</option>
-            <option value="ordered">Ordered (YES) Only ({orderedCount})</option>
-            <option value="delivered">Delivered Only ({deliveredCount})</option>
-            <option value="extra">Extra Only ({extraCount})</option>
-            <option value="no">NO / Cancelled ({noVotesCount})</option>
-            <option value="pending">Pending Vote</option>
-          </select>
+            <button
+              type="button"
+              onClick={() => setActiveTabMode("delivery")}
+              className={cn(
+                "px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
+                activeTabMode === "delivery"
+                  ? "bg-thuso-600 text-white border-thuso-600 shadow-2xs"
+                  : "bg-white border-stone-200 text-stone-700 hover:bg-stone-50"
+              )}
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>Handover</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-semibold">
-          <span className="text-stone-500">Quick Mode:</span>
-          <button
-            type="button"
-            onClick={() => setActiveTabMode("poll")}
-            className={cn(
-              "px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
-              activeTabMode === "poll"
-                ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
-                : "bg-white border-stone-200 text-stone-700 hover:bg-stone-50"
-            )}
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>WhatsApp Poll (Yes / No)</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 text-[11px] font-bold">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: `All (${mergedRows.length})` },
+                { id: "pending", label: `Pending (${pendingVotesCount})` },
+                { id: "yes", label: `YES Active (${orderedCount + deliveredCount})` },
+                { id: "delivered", label: `Delivered (${deliveredCount})` },
+                { id: "extra", label: `Extra (${extraCount})` },
+                { id: "no", label: `NO (${noVotesCount})` },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setStatusFilter(chip.id)}
+                className={cn(
+                  "px-2.5 py-1 rounded-lg border transition-all tabular-nums",
+                  statusFilter === chip.id
+                    ? chip.id === "pending" && pendingVotesCount > 0
+                      ? "bg-amber-500 text-stone-950 border-amber-500"
+                      : "bg-stone-900 text-white border-stone-900"
+                    : chip.id === "pending" && pendingVotesCount > 0
+                    ? "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                    : "bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100"
+                )}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTabMode("delivery")}
-            className={cn(
-              "px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
-              activeTabMode === "delivery"
-                ? "bg-thuso-600 text-white border-thuso-600 shadow-2xs"
-                : "bg-white border-stone-200 text-stone-700 hover:bg-stone-50"
-            )}
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>Delivery Handover</span>
-          </button>
+          <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg border border-stone-200">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "individual", label: "Individual" },
+                { id: "corporate", label: "Corporate" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTypeFilter(t.id)}
+                className={cn(
+                  "px-2.5 py-1 rounded-md transition-all",
+                  typeFilter === t.id
+                    ? "bg-white text-stone-900 shadow-2xs"
+                    : "text-stone-500 hover:text-stone-900"
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {/* Customer Entry Table */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-2xs">
+      <div className="bg-white border border-stone-200/80 rounded-2xl overflow-hidden card-elevated">
         {loading ? (
           <div className="p-5">
             <TableRowsSkeleton rows={6} cols={4} />
           </div>
         ) : filteredRows.length === 0 ? (
-          <div className="py-16 text-center text-stone-500">
-            <Info className="w-8 h-8 text-stone-300 mx-auto mb-2" />
+          <div className="py-16 text-center text-stone-500 space-y-2">
+            <Info className="w-8 h-8 text-stone-300 mx-auto mb-1" />
             <p className="text-sm font-semibold text-stone-800">No customers match this filter</p>
-            <p className="text-xs text-stone-400 mt-1">
+            <p className="text-xs text-stone-400">
               Clear your search/filter or add new customers to track daily orders.
             </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setTypeFilter("all");
+                  setStatusFilter("all");
+                }}
+                className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Clear Filters</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-stone-100">
             {/* Table Header */}
             <div className="hidden md:grid md:grid-cols-12 gap-4 px-6 py-3 bg-stone-50/90 border-b border-stone-200 text-[11px] font-bold uppercase tracking-wider text-stone-500">
               <div className="col-span-3">Customer Name</div>
-              <div className="col-span-3">Area / Saved Status</div>
-              <div className="col-span-6 text-center">
+              <div className="col-span-4">Menu of the Day / Status</div>
+              <div className="col-span-5 text-center">
                 {activeTabMode === "poll"
-                  ? "Mark Preference (Click Save My Marks after marking)"
-                  : "Handover Status (Fully Editable Anytime)"}
+                  ? "Mark Preference"
+                  : "Handover Status"}
               </div>
             </div>
 
@@ -783,15 +1451,24 @@ export default function DailyRegisterPage() {
                 row.effectiveStatus === "not_taken";
               const isCancelled = row.effectiveStatus === "cancelled";
               const isActiveMeal = isOrdered || isDelivered || isExtra;
-              const regularRate =
+              const defaultPlanRate =
                 selectedMeal === "lunch"
-                  ? Number(row.subscription?.lunch_rate ?? row.effectivePrice ?? 60)
-                  : Number(row.subscription?.dinner_rate ?? row.effectivePrice ?? 60);
+                  ? Number(row.subscription?.lunch_rate ?? 60)
+                  : selectedMeal === "dinner"
+                  ? Number(row.subscription?.dinner_rate ?? 60)
+                  : 0;
+              const regularRate = row.selectedMenuItemId
+                ? Number(row.effectivePrice ?? defaultPlanRate)
+                : Number(row.effectivePrice ?? defaultPlanRate);
               const extraRate = Number(row.subscription?.extra_meal_rate ?? 70);
+              const rowMenuOptions = row.menuOptions || [];
               const activeQty = isActiveMeal ? Math.max(1, row.quantity || defaultQty) : defaultQty;
               const corpExtraQty = isCorp && isExtra ? Math.max(0, activeQty - defaultQty) : 0;
               const corpRegQty = isCorp && isExtra ? Math.min(activeQty, defaultQty) : activeQty;
-              const displayAmount = isCorp
+              const hasSelectedMenu = Boolean(row.selectedMenuItemId);
+              const displayAmount = hasSelectedMenu
+                ? activeQty * regularRate
+                : isCorp
                 ? isExtra && activeQty > defaultQty
                   ? defaultQty * regularRate + corpExtraQty * extraRate
                   : activeQty * regularRate
@@ -803,30 +1480,44 @@ export default function DailyRegisterPage() {
                 <div
                   key={row.customer.id}
                   className={cn(
-                    "p-4 sm:px-6 sm:py-3.5 md:grid md:grid-cols-12 gap-4 items-center transition-colors",
+                    "p-4 sm:px-6 sm:py-3.5 md:grid md:grid-cols-12 gap-4 items-center transition-colors border-l-[3px]",
                     row.isDirty
-                      ? "bg-amber-50/50 border-l-4 border-l-amber-500"
+                      ? "bg-amber-50/60 border-l-amber-500"
                       : isDelivered
-                      ? "bg-emerald-50/40"
+                      ? "bg-emerald-50/35 border-l-emerald-500"
                       : isOrdered || isExtra
                       ? isCorp
-                        ? "bg-indigo-50/35"
-                        : "bg-sky-50/25"
+                        ? "bg-indigo-50/30 border-l-indigo-500"
+                        : "bg-sky-50/25 border-l-sky-500"
                       : isNo || isCancelled
-                      ? "bg-stone-50/60"
-                      : "bg-white"
+                      ? "bg-stone-50/60 border-l-stone-300"
+                      : "bg-white border-l-transparent hover:bg-stone-50/50"
                   )}
                 >
                   {/* Customer Info */}
                   <div className="md:col-span-3 flex items-center justify-between md:justify-start gap-3">
                     <div>
                       <div className="font-extrabold text-stone-900 text-sm flex items-center flex-wrap gap-1.5">
-                        <span>{row.customer.name}</span>
+                        <Link
+                          href={
+                            isCorp
+                              ? `/admin/customers/${row.customer.id}?tab=menu`
+                              : `/admin/customers/${row.customer.id}`
+                          }
+                          className="hover:text-thuso-700 hover:underline transition-colors"
+                          title={isCorp ? "Open Company Menu" : "Open customer profile"}
+                        >
+                          {row.customer.name}
+                        </Link>
                         {isCorp && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200 uppercase">
+                          <Link
+                            href={`/admin/customers/${row.customer.id}?tab=menu`}
+                            className="inline-flex items-center gap-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-800 border border-indigo-200 uppercase"
+                            title="Manage this company's menu & custom rates"
+                          >
                             <Building2 className="w-2.5 h-2.5" />
                             Corporate
-                          </span>
+                          </Link>
                         )}
                         {row.isDirty && (
                           <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 uppercase">
@@ -868,7 +1559,7 @@ export default function DailyRegisterPage() {
                   </div>
 
                   {/* Delivery Notes, Address & Current Saved Status */}
-                  <div className="md:col-span-3 text-xs text-stone-500 mt-2 md:mt-0 space-y-1">
+                  <div className="md:col-span-4 text-xs text-stone-500 mt-2 md:mt-0 space-y-1.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
                         className={cn(
@@ -894,6 +1585,89 @@ export default function DailyRegisterPage() {
                         </span>
                       )}
                     </div>
+                    {/* Menu of the Day Selector (Company Menu for Corporate, Universal Menu for Individual) */}
+                    <div className="pt-0.5 flex flex-wrap items-center gap-1.5">
+                      {rowMenuOptions.length > 0 ? (
+                        <>
+                          <select
+                            value={row.selectedMenuItemId || ""}
+                            onChange={(e) =>
+                              handleSelectMenuOfDay(
+                                row.customer.id,
+                                e.target.value,
+                                rowMenuOptions
+                              )
+                            }
+                            aria-label={`Menu of the day for ${row.customer.name}`}
+                            className={cn(
+                              "flex-1 min-w-[180px] max-w-[290px] px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold focus:outline-none cursor-pointer",
+                              row.selectedMenuItemId
+                                ? isCorp
+                                  ? "bg-indigo-50/70 border-indigo-300 text-indigo-950"
+                                  : "bg-amber-50/70 border-amber-300 text-amber-950"
+                                : "bg-white border-stone-200 text-stone-600"
+                            )}
+                          >
+                            <option value="">
+                              {isCorp
+                                ? `Select ${selectedMeal} menu (${rowMenuOptions.length})...`
+                                : defaultPlanRate > 0
+                                ? `Default Plan (${formatCurrency(defaultPlanRate)})`
+                                : `Select ${selectedMeal} item...`}
+                            </option>
+                            {rowMenuOptions.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.name} — {formatCurrency(opt.rate)}
+                              </option>
+                            ))}
+                          </select>
+                          {(() => {
+                            const rowDefId = isCorp
+                              ? row.defaultCompanyMenuItemId || null
+                              : defaultMenuItemId;
+                            if (rowDefId && row.selectedMenuItemId === rowDefId) {
+                              return (
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200 uppercase shrink-0">
+                                  Default
+                                </span>
+                              );
+                            }
+                            if (rowDefId && row.selectedMenuItemId !== rowDefId) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSelectMenuOfDay(
+                                      row.customer.id,
+                                      rowDefId,
+                                      rowMenuOptions
+                                    )
+                                  }
+                                  className="text-[10px] font-bold text-amber-800 hover:underline shrink-0"
+                                >
+                                  Use Default
+                                </button>
+                              );
+                            }
+                            return null;
+                          })()}
+                        </>
+                      ) : isCorp ? (
+                        <Link
+                          href={`/admin/customers/${row.customer.id}?tab=menu`}
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 hover:underline bg-indigo-50 px-2 py-1 rounded-lg border border-indigo-200"
+                        >
+                          + Add {selectedMeal} items in Company Menu →
+                        </Link>
+                      ) : (
+                        <Link
+                          href="/admin/menu"
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 hover:underline"
+                        >
+                          + Add {selectedMeal} items in Universal Menu →
+                        </Link>
+                      )}
+                    </div>
                     <div className="truncate text-[11px] text-stone-500">
                       {row.customer.address}
                     </div>
@@ -905,7 +1679,7 @@ export default function DailyRegisterPage() {
                   </div>
 
                   {/* Editable Action Controls + Quantity Stepper */}
-                  <div className="md:col-span-6 flex flex-wrap items-center justify-end md:justify-center gap-1.5 mt-3 md:mt-0">
+                  <div className="md:col-span-5 flex flex-wrap items-center justify-end md:justify-center gap-1.5 mt-3 md:mt-0">
                     {activeTabMode === "poll" ? (
                       <>
                         {/* YES (Individual: 1 tiffin; Corporate: default employee count) */}

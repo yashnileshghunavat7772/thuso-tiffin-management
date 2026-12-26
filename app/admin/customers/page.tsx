@@ -85,23 +85,45 @@ export default function CustomersPage() {
             placeholder="Search by customer name, phone, code or company..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+            className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-stone-400 hover:text-stone-700 px-1"
+            >
+              ×
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-stone-500 font-medium">Type:</span>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 focus:outline-none focus:border-thuso-600 cursor-pointer"
-          >
-            <option value="all">All Types</option>
-            <option value="individual">Individual</option>
-            <option value="corporate">Corporate Companies</option>
-          </select>
+          <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200 text-xs font-bold">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "individual", label: "Individual" },
+                { id: "corporate", label: "Corporate" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTypeFilter(t.id)}
+                className={cn(
+                  "px-3 py-1 rounded-lg transition-all",
+                  typeFilter === t.id
+                    ? "bg-white text-stone-900 shadow-2xs"
+                    : "text-stone-500 hover:text-stone-900"
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
 
-          <span className="text-xs text-stone-500 font-medium">Status:</span>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -112,6 +134,10 @@ export default function CustomersPage() {
             <option value="paused">Paused Only</option>
             <option value="inactive">Inactive</option>
           </select>
+
+          <span className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-stone-600 tabular-nums">
+            {customers.length} shown
+          </span>
         </div>
       </div>
 
@@ -137,34 +163,58 @@ export default function CustomersPage() {
             )}
           </div>
         ) : (
-          customers.map((c) => (
+          customers.map((c) => {
+            const isCorp = c.customer_type === "corporate";
+            const initials = (c.name || "?")
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((w) => w[0]?.toUpperCase() || "")
+              .join("");
+
+            return (
             <Link
               key={c.id}
               href={`/admin/customers/${c.id}`}
-              className="bg-white border border-stone-200/90 rounded-2xl p-5 shadow-2xs hover:shadow-md hover:border-thuso-500/50 transition-all flex flex-col justify-between group"
+              className={cn(
+                "bg-white border border-stone-200/80 border-t-2 rounded-2xl p-5 card-elevated hover:shadow-lg hover:-translate-y-0.5 transition-all flex flex-col justify-between group",
+                isCorp
+                  ? "border-t-indigo-500 hover:border-indigo-300"
+                  : "border-t-amber-400/90 hover:border-thuso-400"
+              )}
             >
               <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-thuso-700 bg-thuso-50 px-2 py-0.5 rounded-full border border-thuso-200/50">
-                        {c.customer_number}
-                      </span>
-                      {c.customer_type === "corporate" && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200 uppercase">
-                          <Building2 className="w-2.5 h-2.5" />
-                          Corporate
-                        </span>
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div
+                      className={cn(
+                        "w-10 h-10 rounded-xl flex items-center justify-center font-extrabold text-xs shrink-0 border",
+                        isCorp
+                          ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
                       )}
+                    >
+                      {isCorp ? <Building2 className="w-4 h-4" /> : initials}
                     </div>
-                    <h3 className="text-base font-bold text-stone-900 mt-2 group-hover:text-thuso-700 transition-colors">
-                      {c.name}
-                    </h3>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-thuso-700 bg-thuso-50 px-2 py-0.5 rounded-full border border-thuso-200/60">
+                          {c.customer_number}
+                        </span>
+                        {isCorp && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200 uppercase">
+                            Corporate
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-base font-bold text-stone-900 mt-1.5 truncate group-hover:text-thuso-700 transition-colors">
+                        {c.name}
+                      </h3>
+                    </div>
                   </div>
 
                   <span
                     className={cn(
-                      "text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider border",
+                      "text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider border shrink-0",
                       c.status === "active"
                         ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                         : c.status === "paused"
@@ -181,9 +231,14 @@ export default function CustomersPage() {
                     {c.contact_person && <span>HR: {c.contact_person}</span>}
                     {c.contact_person && <span className="text-indigo-300">•</span>}
                     <span>
-                      {Number(c.default_lunch_qty || 0) > 0 && `${c.default_lunch_qty} Lunch`}
-                      {Number(c.default_lunch_qty || 0) > 0 && Number(c.default_dinner_qty || 0) > 0 && " / "}
-                      {Number(c.default_dinner_qty || 0) > 0 && `${c.default_dinner_qty} Dinner`}
+                      {[
+                        Number(c.default_breakfast_qty || 0) > 0 && `${c.default_breakfast_qty} Breakfast`,
+                        Number(c.default_lunch_qty || 0) > 0 && `${c.default_lunch_qty} Lunch`,
+                        Number(c.default_refreshment_qty || 0) > 0 && `${c.default_refreshment_qty} Refreshment`,
+                        Number(c.default_dinner_qty || 0) > 0 && `${c.default_dinner_qty} Dinner`,
+                      ]
+                        .filter(Boolean)
+                        .join(" / ") || "Counts set in profile"}
                     </span>
                   </div>
                 ) : c.company ? (
@@ -223,7 +278,8 @@ export default function CustomersPage() {
                 </span>
               </div>
             </Link>
-          ))
+            );
+          })
         )}
       </div>
     </div>

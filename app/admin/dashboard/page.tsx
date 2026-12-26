@@ -235,7 +235,7 @@ export default function AdminDashboardPage() {
       {/* Executive KPI Metric Cards (2x2 on Mobile, 4-col on Desktop) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* KPI 1: Active Subscribers */}
-        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/90 shadow-2xs flex flex-col justify-between">
+        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/80 border-t-2 border-t-amber-400 card-elevated hover:-translate-y-0.5 transition-all flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-1">
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-stone-400">
@@ -263,7 +263,7 @@ export default function AdminDashboardPage() {
         </article>
 
         {/* KPI 2: Today's Lunch */}
-        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/90 shadow-2xs flex flex-col justify-between">
+        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/80 border-t-2 border-t-emerald-500 card-elevated hover:-translate-y-0.5 transition-all flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-1">
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-stone-400">
@@ -301,7 +301,7 @@ export default function AdminDashboardPage() {
         </article>
 
         {/* KPI 3: Today's Dinner */}
-        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/90 shadow-2xs flex flex-col justify-between">
+        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/80 border-t-2 border-t-sky-500 card-elevated hover:-translate-y-0.5 transition-all flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-1">
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-stone-400">
@@ -339,7 +339,7 @@ export default function AdminDashboardPage() {
         </article>
 
         {/* KPI 4: Financial Metric */}
-        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/90 shadow-2xs flex flex-col justify-between">
+        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/80 border-t-2 border-t-[#181C24] card-elevated hover:-translate-y-0.5 transition-all flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-1">
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-stone-400">
