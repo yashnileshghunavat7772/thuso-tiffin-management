@@ -6,6 +6,8 @@ import { CreditCard, Search, ArrowUpRight, CheckCircle2, FileText } from "lucide
 import { Payment } from "@/types";
 import { formatCurrency, formatDate, getPaymentMethodLabel, cn } from "@/lib/utils";
 import { TableRowsSkeleton } from "@/components/ui/Skeleton";
+import SearchInput from "@/components/ui/SearchInput";
+import AnimatedSelect from "@/components/ui/AnimatedSelect";
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -45,32 +47,31 @@ export default function PaymentsPage() {
       </div>
 
       {/* Search & Method Filter */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search by receipt #, customer, phone or transaction ID..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-          />
-        </div>
+      <div className="bg-white border border-stone-200/70 rounded-2xl p-3.5 sm:p-4 card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search receipt #, customer, phone or transaction ID..."
+          className="flex-1 max-w-md"
+        />
 
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-stone-600">Method:</span>
-          <select
+          <span className="text-xs font-semibold text-stone-500">Method:</span>
+          <AnimatedSelect
             value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 bg-white cursor-pointer"
-          >
-            <option value="all">All Methods</option>
-            <option value="upi">UPI</option>
-            <option value="cash">Cash</option>
-            <option value="bank_transfer">Bank Transfer</option>
-            <option value="razorpay">Razorpay</option>
-            <option value="other">Other</option>
-          </select>
+            onChange={setMethodFilter}
+            ariaLabel="Filter payments by method"
+            className="w-40"
+            align="right"
+            options={[
+              { value: "all", label: "All Methods" },
+              { value: "upi", label: "UPI" },
+              { value: "cash", label: "Cash" },
+              { value: "bank_transfer", label: "Bank Transfer" },
+              { value: "razorpay", label: "Razorpay" },
+              { value: "other", label: "Other" },
+            ]}
+          />
         </div>
       </div>
 

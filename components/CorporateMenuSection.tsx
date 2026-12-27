@@ -34,6 +34,7 @@ import {
 import { formatCurrency, cn } from "@/lib/utils";
 import { useFeedback } from "@/components/ui/FeedbackProvider";
 import { CardsListSkeleton } from "@/components/ui/Skeleton";
+import SearchInput from "@/components/ui/SearchInput";
 
 function CategoryIcon({
   category,
@@ -690,26 +691,12 @@ export default function CorporateMenuSection({
           ))}
         </div>
 
-        <div className="relative flex-1 lg:max-w-xs">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search company menu..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 font-bold text-xs px-1"
-            >
-              ×
-            </button>
-          )}
-        </div>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search company menu..."
+          className="flex-1 lg:max-w-xs"
+        />
       </div>
 
       {/* Menu List */}
@@ -1037,26 +1024,11 @@ export default function CorporateMenuSection({
                 </div>
               </div>
 
-              <div className="relative">
-                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search Universal Menu items..."
-                  value={importSearch}
-                  onChange={(e) => setImportSearch(e.target.value)}
-                  className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200 bg-white text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-                />
-                {importSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setImportSearch("")}
-                    aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 font-bold text-xs px-1"
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
+              <SearchInput
+                value={importSearch}
+                onChange={setImportSearch}
+                placeholder="Search Universal Menu items..."
+              />
 
               {selectedCount > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">

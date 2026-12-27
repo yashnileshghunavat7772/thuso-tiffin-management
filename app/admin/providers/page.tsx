@@ -28,6 +28,7 @@ import {
 import { ProviderWithStats, ProviderStatus, DEFAULT_PROVIDER_ID } from "@/types";
 import { formatCurrency, formatDate, cn } from "@/lib/utils";
 import { useFeedback } from "@/components/ui/FeedbackProvider";
+import SearchInput from "@/components/ui/SearchInput";
 import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
 function formatLocation(address?: string, city?: string): string {
@@ -385,16 +386,12 @@ export default function ProvidersManagementPage() {
           ))}
         </div>
 
-        <div className="relative flex-1 max-w-sm">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search business, owner, phone, city..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-          />
-        </div>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search business, owner, phone, city..."
+          className="flex-1 max-w-sm"
+        />
       </div>
 
       {/* Providers List */}

@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { cn, formatTodayLabelIST } from "@/lib/utils";
 import { KpiGridSkeleton } from "@/components/ui/Skeleton";
+import SearchInput from "@/components/ui/SearchInput";
 import { AuthSession } from "@/types";
 
 const NAV_ITEMS = [
@@ -112,7 +113,20 @@ export default function AdminLayout({
   const [pendingProvidersCount, setPendingProvidersCount] = useState(0);
   const [railExpanded, setRailExpanded] = useState(false);
   const [topSearch, setTopSearch] = useState("");
+  const topSearchRef = useRef<HTMLInputElement>(null);
   const touchStartX = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      e.preventDefault();
+      topSearchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;
   };
@@ -703,15 +717,15 @@ export default function AdminLayout({
               ))}
             </nav>
 
-            <form onSubmit={handleTopSearchSubmit} className="relative w-56 xl:w-72">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                inputMode="search"
+            <form onSubmit={handleTopSearchSubmit} className="w-56 xl:w-72 focus-within:xl:w-80 transition-all duration-200">
+              <SearchInput
+                inputRef={topSearchRef}
                 value={topSearch}
-                onChange={(e) => setTopSearch(e.target.value)}
+                onChange={setTopSearch}
+                size="sm"
+                shortcutHint="/"
                 placeholder="Search customers or ID..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white border border-stone-200/70 text-xs text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15 transition-all"
+                inputClassName="bg-white/90"
               />
             </form>
           </div>

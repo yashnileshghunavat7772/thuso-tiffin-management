@@ -42,6 +42,8 @@ import {
 } from "@/lib/utils";
 import { useFeedback } from "@/components/ui/FeedbackProvider";
 import { TableRowsSkeleton } from "@/components/ui/Skeleton";
+import SearchInput from "@/components/ui/SearchInput";
+import AnimatedSelect from "@/components/ui/AnimatedSelect";
 
 interface DraftMark {
   status: DeliveryStatus;
@@ -1242,20 +1244,23 @@ export default function DailyRegisterPage() {
                   </span>
 
                   {universalMenuOptions.length > 0 ? (
-                    <select
+                    <AnimatedSelect
                       value={defaultMenuItemId || ""}
                       disabled={savingDefaultMenu}
-                      onChange={(e) => handleSetDefaultMenuForIndividuals(e.target.value)}
-                      aria-label={`Default ${selectedMeal} menu for individual customers`}
-                      className="flex-1 min-w-[160px] max-w-[260px] px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none cursor-pointer disabled:opacity-60"
-                    >
-                      <option value="">None (use plan rate)</option>
-                      {universalMenuOptions.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.name} — {formatCurrency(opt.rate)}
-                        </option>
-                      ))}
-                    </select>
+                      tone="amber"
+                      size="sm"
+                      className="flex-1 min-w-[170px] max-w-[270px]"
+                      onChange={(val) => handleSetDefaultMenuForIndividuals(val)}
+                      ariaLabel={`Default ${selectedMeal} menu for individual customers`}
+                      options={[
+                        { value: "", label: "None (use plan rate)" },
+                        ...universalMenuOptions.map((opt) => ({
+                          value: opt.id,
+                          label: opt.name,
+                          badge: formatCurrency(opt.rate),
+                        })),
+                      ]}
+                    />
                   ) : (
                     <Link
                       href="/admin/menu"
@@ -1288,18 +1293,18 @@ export default function DailyRegisterPage() {
                     </span>
 
                     {corporateRows.length > 1 ? (
-                      <select
+                      <AnimatedSelect
                         value={selectedCorpDefaultId}
-                        onChange={(e) => setSelectedCorpDefaultId(e.target.value)}
-                        aria-label="Select corporate company"
-                        className="px-2 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-bold text-indigo-950 focus:outline-none cursor-pointer max-w-[140px]"
-                      >
-                        {corporateRows.map((cr) => (
-                          <option key={cr.customer.id} value={cr.customer.id}>
-                            {cr.customer.name}
-                          </option>
-                        ))}
-                      </select>
+                        tone="indigo"
+                        size="sm"
+                        className="w-40"
+                        onChange={(val) => setSelectedCorpDefaultId(val)}
+                        ariaLabel="Select corporate company"
+                        options={corporateRows.map((cr) => ({
+                          value: cr.customer.id,
+                          label: cr.customer.name,
+                        }))}
+                      />
                     ) : (
                       <span className="px-2 py-0.5 rounded-md bg-white text-indigo-900 border border-indigo-200 font-bold truncate max-w-[120px]">
                         {activeCorpRow.customer.name}
@@ -1307,22 +1312,25 @@ export default function DailyRegisterPage() {
                     )}
 
                     {activeCorpMealOptions.length > 0 ? (
-                      <select
+                      <AnimatedSelect
                         value={activeCorpRow.defaultCompanyMenuItemId || ""}
                         disabled={savingCorpDefaultMenu}
-                        onChange={(e) =>
-                          handleSetDefaultMenuForCorporate(activeCorpRow.customer.id, e.target.value)
+                        tone="indigo"
+                        size="sm"
+                        className="flex-1 min-w-[160px] max-w-[240px]"
+                        onChange={(val) =>
+                          handleSetDefaultMenuForCorporate(activeCorpRow.customer.id, val)
                         }
-                        aria-label={`Default ${selectedMeal} menu for ${activeCorpRow.customer.name}`}
-                        className="flex-1 min-w-[150px] max-w-[230px] px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none cursor-pointer disabled:opacity-60"
-                      >
-                        <option value="">None (manual)</option>
-                        {activeCorpMealOptions.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.name} — {formatCurrency(opt.rate)}
-                          </option>
-                        ))}
-                      </select>
+                        ariaLabel={`Default ${selectedMeal} menu for ${activeCorpRow.customer.name}`}
+                        options={[
+                          { value: "", label: "None (manual)" },
+                          ...activeCorpMealOptions.map((opt) => ({
+                            value: opt.id,
+                            label: opt.name,
+                            badge: formatCurrency(opt.rate),
+                          })),
+                        ]}
+                      />
                     ) : (
                       <Link
                         href={`/admin/customers/${activeCorpRow.customer.id}?tab=menu`}
@@ -1351,28 +1359,14 @@ export default function DailyRegisterPage() {
       </div>
 
       {/* Mode Switcher, Search & Single-Row Quick Filter Strip */}
-      <div className="bg-white border border-stone-200/80 rounded-2xl p-3 sm:p-4 card-elevated space-y-2.5">
+      <div className="bg-white border border-stone-200/70 rounded-2xl p-3 sm:p-4 card-elevated space-y-2.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search name, phone, or ID..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-1.5 sm:py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100"
-              >
-                <XCircle className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+          <SearchInput
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search name, phone, or ID..."
+            className="flex-1 max-w-md"
+          />
 
           <div className="flex items-center gap-1.5 text-xs font-semibold shrink-0">
             <button
@@ -1465,8 +1459,8 @@ export default function DailyRegisterPage() {
         </div>
       </div>
 
-      {/* Customer Entry Table */}
-      <div className="bg-white border border-stone-200/80 rounded-2xl overflow-hidden card-elevated">
+      {/* Customer Entry Table (overflow-visible so animated dropdown popovers never clip) */}
+      <div className="bg-white border border-stone-200/70 rounded-2xl overflow-visible card-elevated">
         {loading ? (
           <div className="p-5">
             <TableRowsSkeleton rows={6} cols={4} />
@@ -1496,7 +1490,7 @@ export default function DailyRegisterPage() {
         ) : (
           <div className="divide-y divide-stone-100">
             {/* Table Header */}
-            <div className="hidden md:grid md:grid-cols-12 gap-4 px-6 py-3 bg-stone-50/90 border-b border-stone-200 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+            <div className="hidden md:grid md:grid-cols-12 gap-4 px-6 py-3 bg-stone-50/90 border-b border-stone-200/70 rounded-t-2xl text-[11px] font-bold uppercase tracking-wider text-stone-500">
               <div className="col-span-3">Customer Name</div>
               <div className="col-span-4">Menu of the Day / Status</div>
               <div className="col-span-5 text-center">
@@ -1662,73 +1656,53 @@ export default function DailyRegisterPage() {
                         </span>
                       )}
                     </div>
-                    {/* Menu of the Day Selector (shows active meal first + all other menu items in optgroup) */}
+                    {/* Menu of the Day Selector (Animated grouped dropdown with right-aligned price badges) */}
                     <div className="flex flex-wrap items-center gap-1.5">
                       {rowMenuOptions.length > 0 ? (
                         <>
-                          <select
+                          <AnimatedSelect
                             value={row.selectedMenuItemId || ""}
-                            onChange={(e) =>
+                            tone={isCorp ? "indigo" : "amber"}
+                            size="sm"
+                            className="w-full sm:w-auto sm:flex-1 sm:min-w-[205px] sm:max-w-[310px]"
+                            onChange={(val) =>
                               handleSelectMenuOfDay(
                                 row.customer.id,
-                                e.target.value,
+                                val,
                                 rowMenuOptions
                               )
                             }
-                            aria-label={`Menu of the day for ${row.customer.name}`}
-                            className={cn(
-                              "w-full sm:w-auto sm:flex-1 sm:min-w-[200px] sm:max-w-[300px] px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold focus:outline-none cursor-pointer",
-                              row.selectedMenuItemId
-                                ? isCorp
-                                  ? "bg-indigo-50/70 border-indigo-300 text-indigo-950"
-                                  : "bg-amber-50/70 border-amber-300 text-amber-950"
-                                : isCorp
-                                ? "bg-amber-50/40 border-amber-300 text-amber-900"
-                                : "bg-white border-stone-200 text-stone-600"
-                            )}
-                          >
-                            <option value="">
-                              {isCorp
-                                ? currentCatOptions.length > 0
-                                  ? `Select ${selectedMeal} menu (${currentCatOptions.length}/${rowMenuOptions.length})...`
-                                  : `Select menu item (${rowMenuOptions.length} items)...`
-                                : defaultPlanRate > 0
-                                ? `Default Plan (${formatCurrency(defaultPlanRate)})`
-                                : `Select ${selectedMeal} item (${rowMenuOptions.length})...`}
-                            </option>
-                            {otherCatOptions.length > 0 ? (
-                              <>
-                                {currentCatOptions.length > 0 && (
-                                  <optgroup label={`${activeMealLabel} Menu (${currentCatOptions.length})`}>
-                                    {currentCatOptions.map((opt) => (
-                                      <option key={opt.id} value={opt.id}>
-                                        {opt.name} — {formatCurrency(opt.rate)}
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                )}
-                                <optgroup
-                                  label={
-                                    isCorp
-                                      ? `Other Company Menu Items (${otherCatOptions.length})`
-                                      : `Other Universal Menu Items (${otherCatOptions.length})`
-                                  }
-                                >
-                                  {otherCatOptions.map((opt) => (
-                                    <option key={opt.id} value={opt.id}>
-                                      {opt.name} ({opt.category ? MENU_CATEGORY_MAP[opt.category]?.shortLabel || opt.category : "Other"}) — {formatCurrency(opt.rate)}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              </>
-                            ) : (
-                              currentCatOptions.map((opt) => (
-                                <option key={opt.id} value={opt.id}>
-                                  {opt.name} — {formatCurrency(opt.rate)}
-                                </option>
-                              ))
-                            )}
-                          </select>
+                            ariaLabel={`Menu of the day for ${row.customer.name}`}
+                            options={[
+                              {
+                                value: "",
+                                label: isCorp
+                                  ? currentCatOptions.length > 0
+                                    ? `Select ${selectedMeal} menu (${currentCatOptions.length}/${rowMenuOptions.length})`
+                                    : `Select menu item (${rowMenuOptions.length})`
+                                  : defaultPlanRate > 0
+                                  ? "Default Plan"
+                                  : `Select ${selectedMeal} item (${rowMenuOptions.length})`,
+                                badge: !isCorp && defaultPlanRate > 0 ? formatCurrency(defaultPlanRate) : undefined,
+                              },
+                              ...currentCatOptions.map((opt) => ({
+                                value: opt.id,
+                                label: opt.name,
+                                badge: formatCurrency(opt.rate),
+                                group: otherCatOptions.length > 0
+                                  ? `${activeMealLabel} Menu (${currentCatOptions.length})`
+                                  : undefined,
+                              })),
+                              ...otherCatOptions.map((opt) => ({
+                                value: opt.id,
+                                label: `${opt.name} (${opt.category ? MENU_CATEGORY_MAP[opt.category]?.shortLabel || opt.category : "Other"})`,
+                                badge: formatCurrency(opt.rate),
+                                group: isCorp
+                                  ? `Other Company Menu Items (${otherCatOptions.length})`
+                                  : `Other Universal Menu Items (${otherCatOptions.length})`,
+                              })),
+                            ]}
+                          />
                           {(() => {
                             const rowDefId = isCorp
                               ? row.defaultCompanyMenuItemId || null

@@ -20,6 +20,8 @@ import {
 import { Customer } from "@/types";
 import { formatDate, cn } from "@/lib/utils";
 import { CardsListSkeleton } from "@/components/ui/Skeleton";
+import SearchInput from "@/components/ui/SearchInput";
+import AnimatedSelect from "@/components/ui/AnimatedSelect";
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -78,30 +80,16 @@ export default function CustomersPage() {
 
       {/* Search and Filters */}
       <div className="bg-white border border-stone-200/60 rounded-2xl p-3.5 sm:p-4 card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            inputMode="search"
-            placeholder="Search by customer name, phone, code or company..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200/80 bg-stone-50/40 focus:bg-white text-xs sm:text-sm focus:outline-none focus:border-thuso-600 transition-colors"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-stone-400 hover:text-stone-700 px-1"
-            >
-              ×
-            </button>
-          )}
-        </div>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          loading={loading && debouncedSearch !== ""}
+          placeholder="Search customer name, phone, code or company..."
+          className="flex-1 max-w-md"
+        />
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200 text-xs font-bold">
+          <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200/70 text-xs font-bold">
             {(
               [
                 { id: "all", label: "All" },
@@ -125,18 +113,21 @@ export default function CustomersPage() {
             ))}
           </div>
 
-          <select
+          <AnimatedSelect
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 focus:outline-none focus:border-thuso-600 cursor-pointer"
-          >
-            <option value="all">All Statuses</option>
-            <option value="active">Active Only</option>
-            <option value="paused">Paused Only</option>
-            <option value="inactive">Inactive</option>
-          </select>
+            onChange={setStatusFilter}
+            ariaLabel="Filter customers by status"
+            className="w-36"
+            align="right"
+            options={[
+              { value: "all", label: "All Statuses" },
+              { value: "active", label: "Active Only" },
+              { value: "paused", label: "Paused Only" },
+              { value: "inactive", label: "Inactive" },
+            ]}
+          />
 
-          <span className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-stone-600 tabular-nums">
+          <span className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200/80 text-stone-600 tabular-nums">
             {customers.length} shown
           </span>
         </div>

@@ -34,6 +34,8 @@ import {
 } from "@/lib/billingCycle";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
+import SearchInput from "@/components/ui/SearchInput";
+import AnimatedSelect from "@/components/ui/AnimatedSelect";
 
 type BillingMode = "quick" | "auto" | "catering";
 
@@ -862,36 +864,31 @@ export default function BillingEnginePage() {
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Find Customer
                   </label>
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={customerSearch}
-                      onChange={(e) => setCustomerSearch(e.target.value)}
-                      placeholder="Filter by name, phone, or THU-ID..."
-                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600"
-                    />
-                  </div>
+                  <SearchInput
+                    value={customerSearch}
+                    onChange={setCustomerSearch}
+                    placeholder="Filter by name, phone, or THU-ID..."
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Select Customer * ({filteredCustomers.length})
                   </label>
-                  <select
+                  <AnimatedSelect
                     value={selectedCustomerId}
-                    onChange={(e) => setSelectedCustomerId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
-                  >
-                    {filteredCustomers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.customer_number}) — {c.phone}
-                      </option>
-                    ))}
-                    {filteredCustomers.length === 0 && (
-                      <option value="">No matching customer</option>
-                    )}
-                  </select>
+                    onChange={(val) => setSelectedCustomerId(val)}
+                    ariaLabel="Select customer for billing"
+                    className="w-full"
+                    menuClassName="max-w-full"
+                    placeholder="No matching customer"
+                    tone={isSelectedCorporate ? "indigo" : "default"}
+                    options={filteredCustomers.map((c) => ({
+                      value: c.id,
+                      label: `${c.name} (${c.customer_number})`,
+                      badge: c.customer_type === "corporate" ? "Corp" : c.phone,
+                    }))}
+                  />
                 </div>
               </div>
 

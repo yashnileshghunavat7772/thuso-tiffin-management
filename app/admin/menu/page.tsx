@@ -28,6 +28,7 @@ import {
 } from "@/lib/menuMeta";
 import { formatCurrency, cn } from "@/lib/utils";
 import { useFeedback } from "@/components/ui/FeedbackProvider";
+import SearchInput from "@/components/ui/SearchInput";
 import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
 function CategoryIcon({
@@ -504,26 +505,12 @@ export default function UniversalMenuPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 flex-1 lg:max-w-md lg:justify-end">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search menu item..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 font-bold text-xs px-1"
-              >
-                ×
-              </button>
-            )}
-          </div>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Search menu item..."
+            className="flex-1 min-w-[200px]"
+          />
           <button
             type="button"
             onClick={() => setShowInactive((v) => !v)}

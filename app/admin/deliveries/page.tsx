@@ -23,6 +23,8 @@ import {
   formatShortDateIST,
   cn,
 } from "@/lib/utils";
+import SearchInput from "@/components/ui/SearchInput";
+import AnimatedSelect from "@/components/ui/AnimatedSelect";
 
 export default function DeliveriesPage() {
   const todayDate = getTodayDateIST();
@@ -287,43 +289,44 @@ export default function DeliveriesPage() {
 
         {/* Search & Filters */}
         <div className="pt-3 border-t border-stone-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search by customer name, phone, THU ID, or notes..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-            />
-          </div>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Search customer name, phone, THU ID, or notes..."
+            className="flex-1 max-w-md"
+          />
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <AnimatedSelect
               value={filterMeal}
-              onChange={(e) => setFilterMeal(e.target.value as "all" | "lunch" | "dinner")}
-              className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 cursor-pointer"
-            >
-              <option value="all">All Meals (Lunch &amp; Dinner)</option>
-              <option value="lunch">Lunch Only</option>
-              <option value="dinner">Dinner Only</option>
-            </select>
+              onChange={(v) => setFilterMeal(v as "all" | "lunch" | "dinner")}
+              ariaLabel="Filter deliveries by meal"
+              className="w-44"
+              options={[
+                { value: "all", label: "All Meals" },
+                { value: "lunch", label: "Lunch Only" },
+                { value: "dinner", label: "Dinner Only" },
+              ]}
+            />
 
-            <select
+            <AnimatedSelect
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-700 cursor-pointer"
-            >
-              <option value="all">All Delivery Statuses</option>
-              <option value="billable">Delivered / Ordered / Extra</option>
-              <option value="delivered">Delivered Only</option>
-              <option value="ordered">Ordered (Yes) Only</option>
-              <option value="extra">Extra Only</option>
-              <option value="pending">Pending Only</option>
-              <option value="no_meal">No Meal (Opted Out)</option>
-              <option value="cancelled">Cancelled Only</option>
-              <option value="not_taken">Not Taken</option>
-            </select>
+              onChange={setFilterStatus}
+              ariaLabel="Filter deliveries by status"
+              className="w-48"
+              align="right"
+              options={[
+                { value: "all", label: "All Delivery Statuses" },
+                { value: "billable", label: "Delivered / Ordered / Extra" },
+                { value: "delivered", label: "Delivered Only" },
+                { value: "ordered", label: "Ordered (Yes) Only" },
+                { value: "extra", label: "Extra Only" },
+                { value: "pending", label: "Pending Only" },
+                { value: "no_meal", label: "No Meal (Opted Out)" },
+                { value: "cancelled", label: "Cancelled Only" },
+                { value: "not_taken", label: "Not Taken" },
+              ]}
+            />
           </div>
         </div>
       </div>

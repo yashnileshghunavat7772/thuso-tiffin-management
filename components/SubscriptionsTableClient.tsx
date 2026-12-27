@@ -4,6 +4,8 @@ import { useState, useMemo } from "react";
 import Link from "next/link";
 import { Search, Repeat, ArrowRight } from "lucide-react";
 import { formatCurrency, cn } from "@/lib/utils";
+import SearchInput from "@/components/ui/SearchInput";
+import AnimatedSelect from "@/components/ui/AnimatedSelect";
 import { MenuCategory, BillingCycleType } from "@/types";
 import { formatBillingCycleBadge } from "@/lib/billingCycle";
 import {
@@ -117,42 +119,43 @@ export default function SubscriptionsTableClient({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search by customer, phone or plan name..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
-          />
-        </div>
+      <div className="bg-white border border-stone-200/70 rounded-2xl p-3.5 sm:p-4 card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search customer, phone or plan name..."
+          className="flex-1 max-w-md"
+        />
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <AnimatedSelect
             value={mealFilter}
-            onChange={(e) => setMealFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 bg-white cursor-pointer"
-          >
-            <option value="all">All Meals</option>
-            <option value="breakfast">Breakfast</option>
-            <option value="lunch">Lunch</option>
-            <option value="refreshment">Refreshment</option>
-            <option value="dinner">Dinner</option>
-            <option value="both">Lunch &amp; Dinner</option>
-          </select>
+            onChange={setMealFilter}
+            ariaLabel="Filter subscriptions by meal"
+            className="w-40"
+            options={[
+              { value: "all", label: "All Meals" },
+              { value: "breakfast", label: "Breakfast" },
+              { value: "lunch", label: "Lunch" },
+              { value: "refreshment", label: "Refreshment" },
+              { value: "dinner", label: "Dinner" },
+              { value: "both", label: "Lunch & Dinner" },
+            ]}
+          />
 
-          <select
+          <AnimatedSelect
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-700 bg-white cursor-pointer"
-          >
-            <option value="all">All Statuses</option>
-            <option value="active">Active</option>
-            <option value="paused">Paused</option>
-            <option value="inactive">Inactive</option>
-          </select>
+            onChange={setStatusFilter}
+            ariaLabel="Filter subscriptions by status"
+            className="w-36"
+            align="right"
+            options={[
+              { value: "all", label: "All Statuses" },
+              { value: "active", label: "Active" },
+              { value: "paused", label: "Paused" },
+              { value: "inactive", label: "Inactive" },
+            ]}
+          />
         </div>
       </div>
 
