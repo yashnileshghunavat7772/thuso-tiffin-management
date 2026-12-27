@@ -77,15 +77,16 @@ export default function CustomersPage() {
       </div>
 
       {/* Search and Filters */}
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white border border-stone-200/60 rounded-2xl p-3.5 sm:p-4 card-elevated flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            inputMode="search"
             placeholder="Search by customer name, phone, code or company..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+            className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200/80 bg-stone-50/40 focus:bg-white text-xs sm:text-sm focus:outline-none focus:border-thuso-600 transition-colors"
           />
           {search && (
             <button

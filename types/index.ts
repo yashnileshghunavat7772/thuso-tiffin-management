@@ -20,6 +20,8 @@ export type CustomerStatus = "active" | "paused" | "inactive";
 
 export type CustomerType = "individual" | "corporate";
 
+export type BillingCycleType = "monthly" | "biweekly" | "weekly" | "custom_day";
+
 export type MenuCategory = "breakfast" | "lunch" | "dinner" | "refreshment";
 
 export interface UniversalMenuItem {
@@ -128,6 +130,9 @@ export interface Customer {
   default_lunch_qty?: number;
   default_refreshment_qty?: number;
   default_dinner_qty?: number;
+  billing_cycle?: BillingCycleType;
+  billing_cycle_day?: number;
+  payment_terms_days?: number;
   delivery_notes?: string;
   status: CustomerStatus;
   join_date: string; // YYYY-MM-DD
@@ -300,6 +305,7 @@ export interface DailyMenuOption {
   name: string;
   rate: number;
   unit?: string;
+  category?: MenuCategory;
   source: "universal" | "company";
 }
 

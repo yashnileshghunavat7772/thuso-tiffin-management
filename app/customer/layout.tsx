@@ -174,7 +174,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
     pathname === "/customer/payments" || pathname === "/customer/profile";
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-stone-900 flex flex-col pb-24 md:pb-8 selection:bg-thuso-600 selection:text-white">
+    <div className="min-h-screen bg-[#FAF8F5] text-stone-900 flex flex-col pb-bottom-nav md:pb-8 selection:bg-thuso-600 selection:text-white">
       {/* Top Warm Navigation Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/80 shadow-[0_2px_12px_-2px_rgba(24,28,36,0.05)]">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
@@ -439,116 +439,161 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-stone-200 px-2 py-2 flex items-center justify-around z-50 shadow-[0_-4px_20px_-2px_rgba(0,0,0,0.06)]">
-        <Link
-          href={`/customer/dashboard${custQuery}`}
-          className={cn(
-            "flex flex-col items-center gap-1 px-2 transition-colors",
-            pathname === "/customer/dashboard" ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
-          )}
-        >
-          <div
-            className={cn(
-              "w-8 h-8 rounded-full flex items-center justify-center",
-              pathname === "/customer/dashboard" ? "bg-amber-100 text-amber-800" : ""
-            )}
-          >
-            <Utensils className="w-4 h-4" />
-          </div>
-          <span className={cn("text-[11px] tracking-tight", pathname === "/customer/dashboard" ? "font-bold" : "font-medium")}>
-            Today
-          </span>
-        </Link>
+      {/* Mobile Fixed Bottom Navigation Bar (Clean active indicator, 22-24px icons, 48px+ targets, safe-area padding) */}
+      <nav
+        aria-label="Customer mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-50 nav-surface pb-safe"
+      >
+        <div className="flex items-stretch justify-around px-1 pt-1 pb-1.5">
+          {(
+            [
+              {
+                href: `/customer/dashboard${custQuery}`,
+                label: "Today",
+                icon: Utensils,
+                active: pathname === "/customer/dashboard",
+              },
+              {
+                href: `/customer/calendar${custQuery}`,
+                label: "Calendar",
+                icon: CalendarDays,
+                active: pathname === "/customer/calendar",
+              },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <Link
+                key={tab.label}
+                href={tab.href}
+                aria-current={tab.active ? "page" : undefined}
+                className={cn(
+                  "flex-1 min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors active:scale-95",
+                  tab.active ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
+                )}
+              >
+                <span
+                  className={cn(
+                    "w-5 h-[2.5px] rounded-full transition-all duration-200 mb-0.5",
+                    tab.active ? "bg-amber-600 opacity-100 scale-x-100" : "opacity-0 scale-x-50"
+                  )}
+                />
+                <Icon className="w-[22px] h-[22px]" strokeWidth={tab.active ? 2.3 : 1.75} />
+                <span
+                  className={cn(
+                    "text-[11px] leading-none tracking-tight whitespace-nowrap",
+                    tab.active ? "font-semibold" : "font-medium"
+                  )}
+                >
+                  {tab.label}
+                </span>
+              </Link>
+            );
+          })}
 
-        <Link
-          href={`/customer/calendar${custQuery}`}
-          className={cn(
-            "flex flex-col items-center gap-1 px-2 transition-colors",
-            pathname === "/customer/calendar" ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
-          )}
-        >
-          <div
-            className={cn(
-              "w-8 h-8 rounded-full flex items-center justify-center",
-              pathname === "/customer/calendar" ? "bg-amber-100 text-amber-800" : ""
-            )}
+          {/* Center Highlighted Primary Action: Bills (balanced inside bar, zero clutter) */}
+          <Link
+            href={`/customer/bills${custQuery}`}
+            aria-current={pathname === "/customer/bills" ? "page" : undefined}
+            className="flex-1 min-h-[52px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
           >
-            <CalendarDays className="w-4 h-4" />
-          </div>
-          <span className={cn("text-[11px] tracking-tight", pathname === "/customer/calendar" ? "font-bold" : "font-medium")}>
-            Calendar
-          </span>
-        </Link>
+            <span
+              className={cn(
+                "w-10 h-10 rounded-2xl flex items-center justify-center transition-all",
+                pathname === "/customer/bills"
+                  ? "bg-[#181C24] text-[#E5A93C] shadow-md"
+                  : "bg-[#181C24]/90 text-[#E5A93C]/90"
+              )}
+            >
+              <Wallet className="w-[21px] h-[21px]" strokeWidth={pathname === "/customer/bills" ? 2.2 : 1.85} />
+            </span>
+            <span
+              className={cn(
+                "text-[11px] leading-none tracking-tight whitespace-nowrap",
+                pathname === "/customer/bills"
+                  ? "text-stone-900 font-bold"
+                  : "text-stone-600 font-medium"
+              )}
+            >
+              Bills
+            </span>
+          </Link>
 
-        {/* Center Highlighted Action: Bills */}
-        <Link
-          href={`/customer/bills${custQuery}`}
-          className="flex flex-col items-center -mt-5 group"
-        >
-          <div
+          <Link
+            href={`/customer/history${custQuery}`}
+            aria-current={pathname === "/customer/history" ? "page" : undefined}
             className={cn(
-              "w-12 h-12 rounded-full bg-[#181C24] text-[#E5A93C] border-2 border-[#E5A93C] flex items-center justify-center shadow-lg group-active:scale-95 transition-transform",
-              pathname === "/customer/bills" && "ring-4 ring-amber-200"
+              "flex-1 min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors active:scale-95",
+              pathname === "/customer/history" ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
             )}
           >
-            <Wallet className="w-5 h-5" />
-          </div>
-          <span className="text-[11px] font-bold text-amber-800 mt-1">Bills</span>
-        </Link>
+            <span
+              className={cn(
+                "w-5 h-[2.5px] rounded-full transition-all duration-200 mb-0.5",
+                pathname === "/customer/history" ? "bg-amber-600 opacity-100 scale-x-100" : "opacity-0 scale-x-50"
+              )}
+            />
+            <History
+              className="w-[22px] h-[22px]"
+              strokeWidth={pathname === "/customer/history" ? 2.3 : 1.75}
+            />
+            <span
+              className={cn(
+                "text-[11px] leading-none tracking-tight whitespace-nowrap",
+                pathname === "/customer/history" ? "font-semibold" : "font-medium"
+              )}
+            >
+              History
+            </span>
+          </Link>
 
-        <Link
-          href={`/customer/history${custQuery}`}
-          className={cn(
-            "flex flex-col items-center gap-1 px-2 transition-colors",
-            pathname === "/customer/history" ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
-          )}
-        >
-          <div
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen(true)}
+            aria-label="Open more menu"
             className={cn(
-              "w-8 h-8 rounded-full flex items-center justify-center",
-              pathname === "/customer/history" ? "bg-amber-100 text-amber-800" : ""
+              "flex-1 min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors active:scale-95",
+              isMoreRouteActive || mobileMoreOpen
+                ? "text-amber-700"
+                : "text-stone-400 hover:text-stone-700"
             )}
           >
-            <History className="w-4 h-4" />
-          </div>
-          <span className={cn("text-[11px] tracking-tight", pathname === "/customer/history" ? "font-bold" : "font-medium")}>
-            History
-          </span>
-        </Link>
-
-        <button
-          type="button"
-          onClick={() => setMobileMoreOpen(true)}
-          className={cn(
-            "flex flex-col items-center gap-1 px-2 transition-colors",
-            isMoreRouteActive ? "text-amber-700" : "text-stone-400 hover:text-stone-700"
-          )}
-        >
-          <div
-            className={cn(
-              "w-8 h-8 rounded-full flex items-center justify-center",
-              isMoreRouteActive ? "bg-amber-100 text-amber-800" : ""
-            )}
-          >
-            <MoreHorizontal className="w-4 h-4" />
-          </div>
-          <span className={cn("text-[11px] tracking-tight", isMoreRouteActive ? "font-bold" : "font-medium")}>
-            More
-          </span>
-        </button>
+            <span
+              className={cn(
+                "w-5 h-[2.5px] rounded-full transition-all duration-200 mb-0.5",
+                isMoreRouteActive || mobileMoreOpen
+                  ? "bg-amber-600 opacity-100 scale-x-100"
+                  : "opacity-0 scale-x-50"
+              )}
+            />
+            <MoreHorizontal
+              className="w-[22px] h-[22px]"
+              strokeWidth={isMoreRouteActive || mobileMoreOpen ? 2.3 : 1.75}
+            />
+            <span
+              className={cn(
+                "text-[11px] leading-none tracking-tight whitespace-nowrap",
+                isMoreRouteActive || mobileMoreOpen ? "font-semibold" : "font-medium"
+              )}
+            >
+              More
+            </span>
+          </button>
+        </div>
       </nav>
 
       {/* Mobile "More" Sheet for Payments, Profile & Support */}
       {mobileMoreOpen && (
         <div
           onClick={() => setMobileMoreOpen(false)}
-          className="md:hidden fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-end"
+          className="md:hidden fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-end"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white rounded-t-3xl border-t border-stone-200 p-5 pb-8 space-y-3"
+            className="w-full bg-white rounded-t-3xl p-5 space-y-3 shadow-2xl"
+            style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1.5rem)" }}
           >
+            <div className="w-10 h-1 rounded-full bg-stone-200 mx-auto -mt-1 mb-1" />
             <div className="flex items-center justify-between pb-2 border-b border-stone-100">
               <span className="text-sm font-bold text-stone-900">Portal Menu</span>
               <button
@@ -564,7 +609,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
               <Link
                 href={`/customer/payments${custQuery}`}
                 onClick={() => setMobileMoreOpen(false)}
-                className="flex items-center gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-amber-50 font-semibold text-sm text-stone-800"
+                className="flex items-center gap-3 p-3.5 rounded-xl bg-stone-50/90 hover:bg-amber-50 font-semibold text-sm text-stone-800 transition-colors"
               >
                 <CreditCard className="w-4 h-4 text-amber-700" />
                 <span>Payment Receipts</span>
@@ -572,7 +617,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
               <Link
                 href={`/customer/profile${custQuery}`}
                 onClick={() => setMobileMoreOpen(false)}
-                className="flex items-center gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-amber-50 font-semibold text-sm text-stone-800"
+                className="flex items-center gap-3 p-3.5 rounded-xl bg-stone-50/90 hover:bg-amber-50 font-semibold text-sm text-stone-800 transition-colors"
               >
                 <User className="w-4 h-4 text-amber-700" />
                 <span>My Profile &amp; Password</span>
@@ -580,7 +625,7 @@ function CustomerPortalInner({ children }: { children: React.ReactNode }) {
               <Link
                 href={`/customer/dashboard${custQuery}#support`}
                 onClick={() => setMobileMoreOpen(false)}
-                className="flex items-center gap-3 p-3 rounded-xl border border-stone-200 bg-stone-50 hover:bg-amber-50 font-semibold text-sm text-stone-800"
+                className="flex items-center gap-3 p-3.5 rounded-xl bg-stone-50/90 hover:bg-amber-50 font-semibold text-sm text-stone-800 transition-colors"
               >
                 <Headset className="w-4 h-4 text-emerald-700" />
                 <span>Kitchen Support &amp; FAQs</span>

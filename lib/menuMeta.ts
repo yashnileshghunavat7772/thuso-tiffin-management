@@ -69,3 +69,45 @@ export const COMMON_MENU_UNITS = [
   "per piece",
   "per person",
 ];
+
+export const MEAL_DISPLAY_ORDER: MenuCategory[] = [
+  "breakfast",
+  "lunch",
+  "refreshment",
+  "dinner",
+];
+
+export interface CorporateMealCounts {
+  breakfast?: number;
+  lunch?: number;
+  refreshment?: number;
+  dinner?: number;
+}
+
+export function getCorporateActiveMeals(
+  counts: CorporateMealCounts,
+  fallbackCategories?: MenuCategory[]
+): MenuCategory[] {
+  const active: MenuCategory[] = [];
+  if (Number(counts.breakfast || 0) > 0) active.push("breakfast");
+  if (Number(counts.lunch || 0) > 0) active.push("lunch");
+  if (Number(counts.refreshment || 0) > 0) active.push("refreshment");
+  if (Number(counts.dinner || 0) > 0) active.push("dinner");
+
+  if (active.length === 0 && fallbackCategories && fallbackCategories.length > 0) {
+    const catSet = new Set(fallbackCategories);
+    for (const cat of MEAL_DISPLAY_ORDER) {
+      if (catSet.has(cat)) active.push(cat);
+    }
+  }
+  return active;
+}
+
+export function formatCorporateMealsCovered(
+  counts: CorporateMealCounts,
+  fallbackCategories?: MenuCategory[]
+): string {
+  const active = getCorporateActiveMeals(counts, fallbackCategories);
+  if (active.length === 0) return "Not set";
+  return active.map((cat) => MENU_CATEGORY_MAP[cat]?.label || cat).join(", ");
+}

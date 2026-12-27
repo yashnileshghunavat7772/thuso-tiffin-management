@@ -40,10 +40,17 @@ import {
   Loader2,
   Building2,
 } from "lucide-react";
-import { Customer, CustomerType, Subscription, Invoice } from "@/types";
+import { Customer, CustomerType, BillingCycleType, Subscription, Invoice } from "@/types";
 import { formatDate, formatCurrency, getTodayDateIST, getInvoiceStatusDetails, cn } from "@/lib/utils";
+import {
+  BILLING_CYCLE_OPTIONS,
+  PAYMENT_TERMS_OPTIONS,
+  formatBillingCycleBadge,
+  formatOrdinal,
+} from "@/lib/billingCycle";
 import EditInvoiceModal from "@/components/EditInvoiceModal";
 import CorporateMenuSection from "@/components/CorporateMenuSection";
+import { formatCorporateMealsCovered } from "@/lib/menuMeta";
 import { useFeedback } from "@/components/ui/FeedbackProvider";
 import { CardsListSkeleton } from "@/components/ui/Skeleton";
 
@@ -80,6 +87,9 @@ export default function CustomerProfilePage() {
     default_lunch_qty: 1,
     default_refreshment_qty: 0,
     default_dinner_qty: 1,
+    billing_cycle: "monthly" as BillingCycleType,
+    billing_cycle_day: 1,
+    payment_terms_days: "",
     plan_name: "Standard Meal Plan",
     meals: "both" as "lunch" | "dinner" | "both",
     schedule: "daily" as "daily" | "weekdays" | "custom",
@@ -120,6 +130,9 @@ export default function CustomerProfilePage() {
       default_lunch_qty: Number(cust?.default_lunch_qty ?? 1),
       default_refreshment_qty: Number(cust?.default_refreshment_qty ?? 0),
       default_dinner_qty: Number(cust?.default_dinner_qty ?? 1),
+      billing_cycle: (cust?.billing_cycle || "monthly") as BillingCycleType,
+      billing_cycle_day: Number(cust?.billing_cycle_day ?? 1),
+      payment_terms_days: cust?.payment_terms_days ? String(cust.payment_terms_days) : "",
       plan_name: sub?.plan_name || "Standard Meal Plan",
       meals: sub?.meals || "both",
       schedule: sub?.schedule || "daily",
@@ -193,6 +206,9 @@ export default function CustomerProfilePage() {
         default_lunch_qty,
         default_refreshment_qty,
         default_dinner_qty,
+        billing_cycle,
+        billing_cycle_day,
+        payment_terms_days,
         ...subscriptionFields
       } = planForm;
 
@@ -206,18 +222,23 @@ export default function CustomerProfilePage() {
             ? Math.max(0, Math.round(default_breakfast_qty || 0))
             : 0,
           default_lunch_qty: isCorpPlan
-            ? subscriptionFields.meals === "dinner"
-              ? 0
-              : Math.max(0, Math.round(default_lunch_qty || 0))
+            ? Math.max(0, Math.round(default_lunch_qty || 0))
             : 1,
           default_refreshment_qty: isCorpPlan
             ? Math.max(0, Math.round(default_refreshment_qty || 0))
             : 0,
           default_dinner_qty: isCorpPlan
-            ? subscriptionFields.meals === "lunch"
-              ? 0
-              : Math.max(0, Math.round(default_dinner_qty || 0))
+            ? Math.max(0, Math.round(default_dinner_qty || 0))
             : 1,
+          billing_cycle: isCorpPlan ? billing_cycle : undefined,
+          billing_cycle_day:
+            isCorpPlan && billing_cycle === "custom_day"
+              ? Math.min(28, Math.max(1, Math.round(billing_cycle_day || 1)))
+              : undefined,
+          payment_terms_days:
+            isCorpPlan && payment_terms_days
+              ? parseInt(payment_terms_days, 10)
+              : null,
           subscription: subscriptionFields,
         }),
       });
@@ -1685,6 +1706,87 @@ export default function CustomerProfilePage() {
                 </div>
               )}
 
+              {planForm.customer_type === "corporate" && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-amber-50/60 border border-amber-200">
+                  <div>
+                    <label className="block font-semibold text-stone-700 mb-1">
+                      Billing Cycle
+                    </label>
+                    <select
+                      value={planForm.billing_cycle}
+                      onChange={(e) =>
+                        setPlanForm({
+                          ...planForm,
+                          billing_cycle: e.target.value as BillingCycleType,
+                          billing_cycle_day:
+                            e.target.value === "custom_day" && planForm.billing_cycle_day <= 1
+                              ? 26
+                              : planForm.billing_cycle_day,
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
+                    >
+                      {BILLING_CYCLE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {planForm.billing_cycle === "custom_day" && (
+                    <div>
+                      <label className="block font-semibold text-stone-700 mb-1">
+                        Start Day (1–28)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={28}
+                        value={planForm.billing_cycle_day}
+                        onChange={(e) =>
+                          setPlanForm({
+                            ...planForm,
+                            billing_cycle_day: Math.min(
+                              28,
+                              Math.max(1, parseInt(e.target.value, 10) || 1)
+                            ),
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white font-bold text-stone-900 focus:outline-none focus:border-amber-600"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block font-semibold text-stone-700 mb-1">
+                      Payment Terms
+                    </label>
+                    <select
+                      value={planForm.payment_terms_days}
+                      onChange={(e) =>
+                        setPlanForm({ ...planForm, payment_terms_days: e.target.value })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white font-semibold text-stone-900 focus:outline-none focus:border-amber-600"
+                    >
+                      {PAYMENT_TERMS_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {planForm.billing_cycle === "custom_day" && (
+                    <div className="sm:col-span-3 text-[11px] text-amber-900">
+                      {planForm.billing_cycle_day <= 1
+                        ? "Calendar month (1st to end of month)."
+                        : `Bills from ${formatOrdinal(planForm.billing_cycle_day)} of previous month to ${formatOrdinal(planForm.billing_cycle_day - 1)} of billing month.`}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-stone-600 mb-1">Plan Name</label>
@@ -1856,9 +1958,20 @@ export default function CustomerProfilePage() {
                 <span className="font-bold text-stone-900">{subscription.plan_name}</span>
               </div>
 
-              <div className="flex items-center justify-between py-1.5 border-b border-stone-100">
+              <div className="flex items-center justify-between py-1.5 border-b border-stone-100 gap-2">
                 <span className="text-stone-400 font-medium">Meals Covered</span>
-                <span className="font-semibold uppercase text-thuso-700">{subscription.meals}</span>
+                {customer.customer_type === "corporate" ? (
+                  <span className="font-semibold text-thuso-700 text-right">
+                    {formatCorporateMealsCovered({
+                      breakfast: customer.default_breakfast_qty,
+                      lunch: customer.default_lunch_qty,
+                      refreshment: customer.default_refreshment_qty,
+                      dinner: customer.default_dinner_qty,
+                    })}
+                  </span>
+                ) : (
+                  <span className="font-semibold uppercase text-thuso-700">{subscription.meals}</span>
+                )}
               </div>
 
               <div className="flex items-center justify-between py-1.5 border-b border-stone-100">
@@ -1872,15 +1985,27 @@ export default function CustomerProfilePage() {
               </div>
 
               {customer.customer_type === "corporate" && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1.5 border-b border-stone-100">
-                  <span className="text-stone-400 font-medium">Daily Employee Counts</span>
-                  <span className="font-bold text-indigo-700 text-right">
-                    {customer.default_breakfast_qty ?? 0} Breakfast •{" "}
-                    {customer.default_lunch_qty ?? 0} Lunch •{" "}
-                    {customer.default_refreshment_qty ?? 0} Refreshment •{" "}
-                    {customer.default_dinner_qty ?? 0} Dinner
-                  </span>
-                </div>
+                <>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1.5 border-b border-stone-100">
+                    <span className="text-stone-400 font-medium">Billing Cycle</span>
+                    <span className="font-bold text-amber-800 text-right">
+                      {formatBillingCycleBadge(
+                        customer.billing_cycle,
+                        customer.billing_cycle_day,
+                        customer.payment_terms_days
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1.5 border-b border-stone-100">
+                    <span className="text-stone-400 font-medium">Daily Employee Counts</span>
+                    <span className="font-bold text-indigo-700 text-right">
+                      {customer.default_breakfast_qty ?? 0} Breakfast •{" "}
+                      {customer.default_lunch_qty ?? 0} Lunch •{" "}
+                      {customer.default_refreshment_qty ?? 0} Refreshment •{" "}
+                      {customer.default_dinner_qty ?? 0} Dinner
+                    </span>
+                  </div>
+                </>
               )}
 
               {customer.customer_type === "corporate" ? (

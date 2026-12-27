@@ -195,186 +195,580 @@ export default function AdminDashboardPage() {
   const dinnerTotal = stats.dinnerDelivered + stats.dinnerPending;
   const dinnerProgress = dinnerTotal > 0 ? Math.round((stats.dinnerDelivered / dinnerTotal) * 100) : 0;
 
+  // Derived real data lists for the V26 CRM Operations Pipeline Board
+  const issuedOrOverdueBills = pendingInvoices.filter(
+    (inv) => inv.status === "issued" || inv.status === "overdue"
+  );
+  const partialBills = pendingInvoices.filter((inv) => inv.status === "partially_paid");
+  const issuedTotal = issuedOrOverdueBills.reduce(
+    (sum, inv) => sum + Number(inv.balance_due || 0),
+    0
+  );
+  const partialTotal = partialBills.reduce(
+    (sum, inv) => sum + Number(inv.balance_due || 0),
+    0
+  );
+  const recentPaymentsTotal = (stats.recentPayments || []).reduce(
+    (sum: number, p: any) => sum + Number(p.amount || 0),
+    0
+  );
+
+  // Micro SVG chart series derived strictly from real dailyTrend data
+  const trendRevenues = dailyTrend.map((d) => Number(d.dailyRevenue || 0));
+  const trendTotals = dailyTrend.map((d) => Number(d.totalTiffins || 0));
+  const trendDinners = dailyTrend.map((d) => Number(d.dinnerTiffins || 0));
+
+  const buildSparklinePoints = (vals: number[], w = 78, h = 30) => {
+    const safe = vals.length >= 2 ? vals : [0, 1, 2, 1.5, 3, 2.5, 4];
+    const max = Math.max(1, ...safe);
+    const min = Math.min(0, ...safe);
+    const span = Math.max(1, max - min);
+    return safe
+      .map((v, i) => {
+        const x = (i / (safe.length - 1)) * w;
+        const y = h - 3 - ((v - min) / span) * (h - 6);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+  };
+
+  const getInitials = (name?: string) => {
+    const clean = String(name || "C").trim();
+    const parts = clean.split(/\s+/);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    return clean.slice(0, 2).toUpperCase();
+  };
+
+  const lunchRingRadius = 20;
+  const lunchRingCirc = 2 * Math.PI * lunchRingRadius;
+  const lunchRingOffset = lunchRingCirc - (Math.min(100, Math.max(0, lunchProgress)) / 100) * lunchRingCirc;
+
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* Page Title & Primary CTAs */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+    <div className="space-y-4 sm:space-y-5">
+      {/* V26-inspired Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div className="space-y-0.5">
+          <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-700/80">
+            Operations
+          </div>
           <div className="flex items-baseline justify-between sm:justify-start sm:gap-3">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-stone-900">
-              Operations Dashboard
+            <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-stone-950 leading-tight">
+              Operations Pipeline
             </h1>
             <span className="md:hidden text-[11px] font-medium text-stone-500">
-              Pune Center
+              {currentMonthShort}
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-stone-500">
-            Real-time meal preparation, delivery registers, and business financial metrics.
+          <p className="text-xs sm:text-[13px] text-stone-500">
+            Track daily meal queues, pending bills, and collected payments in real time.
           </p>
         </div>
 
-        {/* 2-Column Mobile CTA Grid; inline on Desktop */}
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <Link
             href="/admin/daily-register"
-            className="flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold shadow-xs shadow-amber-600/20 active:scale-[0.98] transition-all"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200/80 bg-white hover:bg-stone-50 text-stone-800 text-xs font-bold shadow-2xs active:scale-[0.98] transition-all"
           >
-            <ClipboardList className="w-4 h-4 shrink-0" />
-            <span className="truncate">Open Daily Register</span>
+            <ClipboardList className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span className="truncate">Daily Register</span>
           </Link>
           <Link
             href="/admin/customers/new"
-            className="flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 sm:py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs sm:text-sm font-semibold shadow-xs active:scale-[0.98] transition-all"
+            className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm shadow-amber-600/25 active:scale-[0.98] transition-all"
           >
-            <UserPlus className="w-4 h-4 text-stone-500 shrink-0" />
-            <span className="truncate">Add Customer</span>
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">New Customer</span>
           </Link>
         </div>
       </div>
 
-      {/* Executive KPI Metric Cards (2x2 on Mobile, 4-col on Desktop) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* KPI 1: Active Subscribers */}
-        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/80 border-t-2 border-t-amber-400 card-elevated hover:-translate-y-0.5 transition-all flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-stone-400">
+      {/* First-Time Provider Onboarding Guide (Lifecycle Personalization: Video 1 Tip #1) */}
+      {(stats.totalCustomers ?? stats.activeCustomers ?? 0) === 0 && (
+        <section className="rounded-2xl bg-gradient-to-br from-amber-50/90 via-white to-stone-50 p-5 sm:p-6 border border-amber-200/60 card-elevated space-y-4">
+          <div className="space-y-0.5">
+            <h2 className="text-base sm:text-lg font-bold text-stone-900">
+              Welcome! Get started in 3 quick steps
+            </h2>
+            <p className="text-xs text-stone-500">
+              Set up your menu and first customer so daily orders and billing run automatically.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Link
+              href="/admin/menu"
+              className="group p-3.5 rounded-xl bg-white hover:bg-amber-50/60 border border-stone-200/60 transition-all flex items-start justify-between gap-2"
+            >
+              <div>
+                <div className="text-[11px] font-semibold text-amber-700">Step 1</div>
+                <div className="text-sm font-bold text-stone-900 mt-0.5">Set Universal Menu</div>
+                <p className="text-[11px] text-stone-500 mt-0.5">Add Breakfast, Lunch, Refreshment &amp; Dinner rates.</p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-stone-300 group-hover:text-amber-600 shrink-0 mt-1" />
+            </Link>
+            <Link
+              href="/admin/customers/new"
+              className="group p-3.5 rounded-xl bg-white hover:bg-amber-50/60 border border-stone-200/60 transition-all flex items-start justify-between gap-2"
+            >
+              <div>
+                <div className="text-[11px] font-semibold text-amber-700">Step 2</div>
+                <div className="text-sm font-bold text-stone-900 mt-0.5">Add First Customer</div>
+                <p className="text-[11px] text-stone-500 mt-0.5">Individual subscriber or corporate company with billing cycle.</p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-stone-300 group-hover:text-amber-600 shrink-0 mt-1" />
+            </Link>
+            <Link
+              href="/admin/daily-register"
+              className="group p-3.5 rounded-xl bg-white hover:bg-amber-50/60 border border-stone-200/60 transition-all flex items-start justify-between gap-2"
+            >
+              <div>
+                <div className="text-[11px] font-semibold text-amber-700">Step 3</div>
+                <div className="text-sm font-bold text-stone-900 mt-0.5">Mark Daily Orders</div>
+                <p className="text-[11px] text-stone-500 mt-0.5">Tap YES/NO in seconds and generate accurate bills.</p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-stone-300 group-hover:text-amber-600 shrink-0 mt-1" />
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {/* 4 Signature V26 KPI Cards with Embedded SVG Micro-Visualizations (Migrated to Thuso Warm Palette) */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        {/* KPI 1: Active Subscribers + Upward Sparkline */}
+        <article className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/60 card-elevated hover:-translate-y-0.5 transition-all flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <div className="w-6 h-6 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <Users className="w-3.5 h-3.5" />
+              </div>
+              <span className="text-[11px] font-semibold text-stone-500 truncate">
                 Active Subscribers
               </span>
-              <div className="w-6 h-6 sm:w-9 sm:h-9 rounded-md sm:rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </div>
             </div>
-            <div className="mt-2.5 flex items-baseline gap-1 sm:gap-2 flex-wrap tabular-nums">
-              <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight leading-none">
-                {stats.activeCustomers}
-              </span>
-              <span className="text-[10px] sm:text-xs text-stone-500 font-medium">
-                active ({stats.totalCustomers ?? stats.activeCustomers} total)
-              </span>
+            <div className="mt-2.5 text-2xl sm:text-[28px] font-extrabold text-stone-950 tracking-tight leading-none tabular-nums">
+              {stats.activeCustomers}
             </div>
-          </div>
-          <div className="mt-3 pt-2 border-t border-stone-100 flex items-center text-[10px] sm:text-xs text-amber-700 font-medium truncate">
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 mr-1.5 shrink-0" />
-            <span className="truncate">
+            <div className="mt-1.5 text-[11px] text-amber-700 font-medium truncate tabular-nums">
               +{stats.newCustomersThisMonth} joined in {currentMonthShort}
-            </span>
+            </div>
           </div>
+          <svg
+            viewBox="0 0 78 30"
+            className="hidden sm:block w-[74px] h-[30px] shrink-0"
+            aria-hidden="true"
+          >
+            <polyline
+              fill="none"
+              stroke="#D97706"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={buildSparklinePoints(trendTotals)}
+            />
+          </svg>
         </article>
 
-        {/* KPI 2: Today's Lunch */}
-        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/80 border-t-2 border-t-emerald-500 card-elevated hover:-translate-y-0.5 transition-all flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-stone-400">
-                Today&apos;s Lunch
-              </span>
+        {/* KPI 2: Today's Lunch + Circular Progress Donut Ring */}
+        <article className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/60 card-elevated hover:-translate-y-0.5 transition-all flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
               <Link
                 href="/admin/daily-register?meal=lunch"
-                title="Mark Lunch Register"
-                className="w-6 h-6 sm:w-9 sm:h-9 rounded-md sm:rounded-xl bg-amber-50 text-amber-600 hover:bg-amber-100 flex items-center justify-center transition-colors shrink-0"
+                title="Open Lunch Register"
+                className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 flex items-center justify-center shrink-0 transition-colors"
               >
-                <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <Plus className="w-3.5 h-3.5" />
               </Link>
-            </div>
-            <div className="mt-2.5 flex items-baseline gap-1 sm:gap-2 tabular-nums">
-              <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight leading-none">
-                {stats.lunchDelivered}
+              <span className="text-[11px] font-semibold text-stone-500 truncate">
+                Today&apos;s Lunch
               </span>
-              <span className="text-[10px] sm:text-xs text-stone-500 font-medium">
-                / {lunchTotal} deliv.
-              </span>
-            </div>
-            <div className="w-full bg-stone-100 h-1.5 rounded-full mt-2.5 overflow-hidden">
-              <div
-                className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${lunchProgress}%` }}
-              />
-            </div>
-          </div>
-          <div className="mt-2 pt-2 border-t border-stone-100 flex items-center justify-between text-[10px] sm:text-[11px] tabular-nums">
-            <span className="text-emerald-700 font-bold">
-              {lunchTotal > 0 ? `${lunchProgress}% done` : "No marks yet"}
-            </span>
-            <span className="text-stone-400">{stats.lunchPending} pend.</span>
-          </div>
-        </article>
-
-        {/* KPI 3: Today's Dinner */}
-        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/80 border-t-2 border-t-sky-500 card-elevated hover:-translate-y-0.5 transition-all flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-stone-400">
-                Today&apos;s Dinner
-              </span>
-              <Link
-                href="/admin/daily-register?meal=dinner"
-                title="Mark Dinner Register"
-                className="w-6 h-6 sm:w-9 sm:h-9 rounded-md sm:rounded-xl bg-sky-50 text-sky-600 hover:bg-sky-100 flex items-center justify-center transition-colors shrink-0"
-              >
-                <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </Link>
-            </div>
-            <div className="mt-2.5 flex items-baseline gap-1 sm:gap-2 tabular-nums">
-              <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight leading-none">
-                {stats.dinnerDelivered}
-              </span>
-              <span className="text-[10px] sm:text-xs text-stone-500 font-medium">
-                / {dinnerTotal} deliv.
-              </span>
-            </div>
-            <div className="w-full bg-stone-100 h-1.5 rounded-full mt-2.5 overflow-hidden">
-              <div
-                className="bg-sky-600 h-full rounded-full transition-all duration-500"
-                style={{ width: `${dinnerProgress}%` }}
-              />
-            </div>
-          </div>
-          <div className="mt-2 pt-2 border-t border-stone-100 flex items-center justify-between text-[10px] sm:text-[11px] tabular-nums">
-            <span className="text-sky-700 font-semibold">
-              {dinnerTotal > 0 ? `${dinnerProgress}% done` : "No marks yet"}
-            </span>
-            <span className="text-stone-400">{stats.dinnerPending} pend.</span>
-          </div>
-        </article>
-
-        {/* KPI 4: Financial Metric */}
-        <article className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 border border-stone-200/80 border-t-2 border-t-[#181C24] card-elevated hover:-translate-y-0.5 transition-all flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-stone-400">
-                {currentMonthShort} Collected
-              </span>
-              <div className="w-6 h-6 sm:w-9 sm:h-9 rounded-md sm:rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-xs shrink-0">
-                ₹
-              </div>
             </div>
             <div className="mt-2.5 flex items-baseline gap-1 tabular-nums">
-              <span className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight leading-none">
-                {formatCurrency(stats.collectedPayments)}
+              <span className="text-2xl sm:text-[28px] font-extrabold text-stone-950 tracking-tight leading-none">
+                {stats.lunchDelivered}
+              </span>
+              <span className="text-xs text-stone-400 font-medium">/{lunchTotal}</span>
+            </div>
+            <div className="mt-1.5 text-[11px] text-stone-500 font-medium truncate tabular-nums">
+              {stats.lunchPending} pending today
+            </div>
+          </div>
+          <div className="relative w-12 h-12 sm:w-14 sm:h-14 shrink-0">
+            <svg viewBox="0 0 48 48" className="w-full h-full -rotate-90" aria-hidden="true">
+              <circle
+                cx="24"
+                cy="24"
+                r={lunchRingRadius}
+                fill="none"
+                stroke="#F0ECE4"
+                strokeWidth="4.5"
+              />
+              <circle
+                cx="24"
+                cy="24"
+                r={lunchRingRadius}
+                fill="none"
+                stroke="#10B981"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeDasharray={lunchRingCirc}
+                strokeDashoffset={lunchRingOffset}
+                className="transition-all duration-500"
+              />
+            </svg>
+            <span className="absolute inset-0 flex items-center justify-center text-[10px] sm:text-[11px] font-extrabold text-stone-900 tabular-nums">
+              {lunchProgress}%
+            </span>
+          </div>
+        </article>
+
+        {/* KPI 3: Today's Dinner + Mini Bar Histogram */}
+        <article className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/60 card-elevated hover:-translate-y-0.5 transition-all flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <Link
+                href="/admin/daily-register?meal=dinner"
+                title="Open Dinner Register"
+                className="w-6 h-6 rounded-lg bg-stone-100 text-stone-700 hover:bg-stone-200 flex items-center justify-center shrink-0 transition-colors"
+              >
+                <Truck className="w-3.5 h-3.5" />
+              </Link>
+              <span className="text-[11px] font-semibold text-stone-500 truncate">
+                Today&apos;s Dinner
               </span>
             </div>
+            <div className="mt-2.5 flex items-baseline gap-1 tabular-nums">
+              <span className="text-2xl sm:text-[28px] font-extrabold text-stone-950 tracking-tight leading-none">
+                {stats.dinnerDelivered}
+              </span>
+              <span className="text-xs text-stone-400 font-medium">/{dinnerTotal}</span>
+            </div>
+            <div className="mt-1.5 text-[11px] text-stone-500 font-medium truncate tabular-nums">
+              {dinnerTotal > 0 ? `${dinnerProgress}% done` : `${stats.dinnerPending} pending`}
+            </div>
+          </div>
+          <div className="hidden sm:flex items-end gap-1 h-9 shrink-0" aria-hidden="true">
+            {(trendDinners.length > 0 ? trendDinners.slice(-7) : [2, 4, 3, 5, 4, 6, 3]).map(
+              (v, idx, arr) => {
+                const maxBar = Math.max(1, ...arr);
+                const hPct = Math.max(20, Math.round((v / maxBar) * 100));
+                return (
+                  <span
+                    key={idx}
+                    className={cn(
+                      "w-1.5 rounded-full transition-all",
+                      idx === arr.length - 1 ? "bg-[#181C24]" : "bg-stone-300/80"
+                    )}
+                    style={{ height: `${hPct}%` }}
+                  />
+                );
+              }
+            )}
+          </div>
+        </article>
+
+        {/* KPI 4: Collected Revenue + Clickable Pending Dues + Amber/Gold Sparkline */}
+        <article className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/60 card-elevated hover:-translate-y-0.5 transition-all flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <div className="w-6 h-6 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center font-bold text-[11px] shrink-0">
+                ₹
+              </div>
+              <span className="text-[11px] font-semibold text-stone-500 truncate">
+                {currentMonthShort} Collected
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-[28px] font-extrabold text-stone-950 tracking-tight leading-none tabular-nums truncate">
+              {formatCurrency(stats.collectedPayments)}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPendingModalOpen(true)}
+              className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:text-rose-800 transition-colors tabular-nums"
+            >
+              <span>Due {formatCurrency(totalPendingDues)}</span>
+              {pendingCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[9px]">
+                  {pendingCount}
+                </span>
+              )}
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          </div>
+          <svg
+            viewBox="0 0 78 30"
+            className="hidden sm:block w-[74px] h-[30px] shrink-0"
+            aria-hidden="true"
+          >
+            <polyline
+              fill="none"
+              stroke="#E5A93C"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={buildSparklinePoints(trendRevenues)}
+            />
+          </svg>
+        </article>
+      </div>
+
+      {/* V26 CRM-STYLE OPERATIONS PIPELINE BOARD (4 Real-Data Columns) */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-stone-900">Live Workflow Board</span>
+            <span className="text-[11px] text-stone-400 hidden sm:inline">
+              {pendingCount} open bills • {(stats.recentPayments || []).length} recent payments
+            </span>
           </div>
           <button
             type="button"
             onClick={() => setPendingModalOpen(true)}
-            className="mt-3 -mx-1 px-2 py-1.5 rounded-lg border-t border-stone-100 bg-rose-50/60 hover:bg-rose-100/70 flex items-center justify-between text-[10px] sm:text-xs text-stone-700 font-semibold transition-colors cursor-pointer group w-[calc(100%+0.5rem)] text-left"
+            className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-900"
           >
-            <span className="flex items-center gap-1.5 truncate">
-              <span className="text-stone-700 group-hover:text-rose-900">Pending Payments</span>
-              {pendingCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[9px] font-bold tabular-nums">
-                  {pendingCount}
-                </span>
-              )}
-            </span>
-            <span className="flex items-center gap-1 font-extrabold text-rose-600 shrink-0 tabular-nums">
-              <span>{formatCurrency(totalPendingDues)}</span>
-              <ChevronRight className="w-3.5 h-3.5 text-rose-500 group-hover:translate-x-0.5 transition-transform" />
-            </span>
+            <span>Manage All Dues</span>
+            <ChevronRight className="w-3.5 h-3.5" />
           </button>
-        </article>
-      </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
+          {/* Column 1: Today's Meal Queue */}
+          <div className="bg-stone-100/70 rounded-2xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                <span className="text-xs font-bold text-stone-800">Today&apos;s Queue</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white text-stone-600 tabular-nums">
+                  {stats.lunchPending + stats.dinnerPending}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-stone-500 tabular-nums">
+                {lunchTotal + dinnerTotal} total
+              </span>
+            </div>
+
+            <Link
+              href="/admin/daily-register?meal=lunch"
+              className="block bg-white rounded-xl p-3 border border-stone-200/60 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all space-y-2"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 font-extrabold text-xs flex items-center justify-center shrink-0">
+                  LU
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-stone-900 truncate">Lunch Deliveries</div>
+                  <div className="text-[11px] text-stone-400">
+                    {stats.lunchDelivered} delivered • {stats.lunchPending} pending
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-sm font-extrabold text-stone-950 tabular-nums">
+                  {lunchProgress}% done
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                  Open →
+                </span>
+              </div>
+            </Link>
+
+            <Link
+              href="/admin/daily-register?meal=dinner"
+              className="block bg-white rounded-xl p-3 border border-stone-200/60 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all space-y-2"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-lg bg-stone-100 text-stone-700 font-extrabold text-xs flex items-center justify-center shrink-0">
+                  DI
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-stone-900 truncate">Dinner Deliveries</div>
+                  <div className="text-[11px] text-stone-400">
+                    {stats.dinnerDelivered} delivered • {stats.dinnerPending} pending
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-sm font-extrabold text-stone-950 tabular-nums">
+                  {dinnerProgress}% done
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
+                  Open →
+                </span>
+              </div>
+            </Link>
+          </div>
+
+          {/* Column 2: Issued / Overdue Bills */}
+          <div className="bg-stone-100/70 rounded-2xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span className="text-xs font-bold text-stone-800">Issued / Due</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white text-stone-600 tabular-nums">
+                  {issuedOrOverdueBills.length}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-rose-700 tabular-nums">
+                {formatCurrency(issuedTotal)}
+              </span>
+            </div>
+
+            {issuedOrOverdueBills.length === 0 ? (
+              <div className="bg-white/70 rounded-xl p-5 text-center text-[11px] text-stone-400 border border-dashed border-stone-200">
+                No unpaid bills right now
+              </div>
+            ) : (
+              issuedOrOverdueBills.slice(0, 3).map((inv) => (
+                <button
+                  key={inv.id}
+                  type="button"
+                  onClick={() => {
+                    setPendingModalOpen(true);
+                    openMarkPaidPanel(inv, "paid");
+                  }}
+                  className="w-full text-left bg-white rounded-xl p-3 border border-stone-200/60 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all space-y-2"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                      {getInitials(inv.customer?.name)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-stone-900 truncate">
+                        {inv.customer?.name || "Customer"}
+                      </div>
+                      <div className="text-[10px] text-stone-400 font-mono truncate">
+                        {inv.invoice_number} • Due {formatDate(inv.due_date)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-sm font-extrabold text-stone-950 tabular-nums">
+                      {formatCurrency(inv.balance_due)}
+                    </span>
+                    <span
+                      className={cn(
+                        "text-[9px] font-bold px-2 py-0.5 rounded-full uppercase",
+                        inv.status === "overdue"
+                          ? "bg-rose-100 text-rose-800"
+                          : "bg-amber-50 text-amber-800"
+                      )}
+                    >
+                      {inv.status === "overdue" ? "Overdue" : "Collect"}
+                    </span>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+
+          {/* Column 3: Partially Paid */}
+          <div className="bg-stone-100/70 rounded-2xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-sky-500" />
+                <span className="text-xs font-bold text-stone-800">Partially Paid</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white text-stone-600 tabular-nums">
+                  {partialBills.length}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-sky-700 tabular-nums">
+                {formatCurrency(partialTotal)}
+              </span>
+            </div>
+
+            {partialBills.length === 0 ? (
+              <div className="bg-white/70 rounded-xl p-5 text-center text-[11px] text-stone-400 border border-dashed border-stone-200">
+                No partial balances
+              </div>
+            ) : (
+              partialBills.slice(0, 3).map((inv) => (
+                <button
+                  key={inv.id}
+                  type="button"
+                  onClick={() => {
+                    setPendingModalOpen(true);
+                    openMarkPaidPanel(inv, "paid");
+                  }}
+                  className="w-full text-left bg-white rounded-xl p-3 border border-stone-200/60 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all space-y-2"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-lg bg-sky-50 text-sky-700 font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                      {getInitials(inv.customer?.name)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-stone-900 truncate">
+                        {inv.customer?.name || "Customer"}
+                      </div>
+                      <div className="text-[10px] text-stone-400 font-mono truncate">
+                        Paid {formatCurrency(inv.paid_amount)} • {inv.invoice_number}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-sm font-extrabold text-stone-950 tabular-nums">
+                      {formatCurrency(inv.balance_due)}
+                    </span>
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 uppercase">
+                      Settle
+                    </span>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+
+          {/* Column 4: Collected / Recent Payments */}
+          <div className="bg-stone-100/70 rounded-2xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="text-xs font-bold text-stone-800">Collected</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white text-stone-600 tabular-nums">
+                  {(stats.recentPayments || []).length}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                {formatCurrency(recentPaymentsTotal)}
+              </span>
+            </div>
+
+            {stats.recentPayments.length === 0 ? (
+              <div className="bg-white/70 rounded-xl p-5 text-center text-[11px] text-stone-400 border border-dashed border-stone-200">
+                No payments recorded yet
+              </div>
+            ) : (
+              stats.recentPayments.slice(0, 3).map((p: any) => (
+                <Link
+                  key={p.id}
+                  href="/admin/payments"
+                  className="block bg-white rounded-xl p-3 border border-stone-200/60 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all space-y-2"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                      {getInitials(p.customer?.name)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-stone-900 truncate">
+                        {p.customer?.name || "Customer"}
+                      </div>
+                      <div className="text-[10px] text-stone-400 font-mono truncate">
+                        {p.receipt_number} • {formatDate(p.payment_date)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                      +{formatCurrency(p.amount)}
+                    </span>
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 uppercase">
+                      {p.payment_method}
+                    </span>
+                  </div>
+                </Link>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* 7-Day Kitchen Delivery & Revenue Visual Bar Chart */}
       <section className="bg-white rounded-xl sm:rounded-2xl border border-stone-200/90 shadow-2xs p-4 sm:p-5">

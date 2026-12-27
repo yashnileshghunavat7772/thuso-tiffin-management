@@ -26,6 +26,12 @@ import {
 } from "lucide-react";
 import { BusinessSettings, Customer, Invoice, Subscription } from "@/types";
 import { formatCurrency, formatDate, getTodayDateIST, cn } from "@/lib/utils";
+import {
+  computeBillingPeriod,
+  formatBillingCycleBadge,
+  formatBillingCycleLabel,
+  shiftIsoDate,
+} from "@/lib/billingCycle";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
 
@@ -45,6 +51,12 @@ export default function BillingEnginePage() {
 
   // Common Billing Fields
   const [billingMonth, setBillingMonth] = useState<string>(currentMonthIso);
+  const [billingCycleHalf, setBillingCycleHalf] = useState<1 | 2>(() =>
+    parseInt(todayIso.slice(8, 10), 10) <= 15 ? 1 : 2
+  );
+  const [weeklyAnchorDate, setWeeklyAnchorDate] = useState<string>(todayIso);
+  const [autoPeriodStart, setAutoPeriodStart] = useState<string>(`${currentMonthIso}-01`);
+  const [autoPeriodEnd, setAutoPeriodEnd] = useState<string>(todayIso);
   const [billDateMode, setBillDateMode] = useState<"today" | "custom">("today");
   const [customBillDate, setCustomBillDate] = useState<string>(todayIso);
   const [discount, setDiscount] = useState<number>(0);
@@ -135,6 +147,78 @@ export default function BillingEnginePage() {
       .catch(console.error)
       .finally(() => setLoadingSub(false));
   }, [selectedCustomerId]);
+
+  const selectedCustomer = useMemo(
+    () => customers.find((c) => c.id === selectedCustomerId) || null,
+    [customers, selectedCustomerId]
+  );
+  const isSelectedCorporate = selectedCustomer?.customer_type === "corporate";
+  const selectedBillingCycle = isSelectedCorporate
+    ? selectedCustomer?.billing_cycle || "monthly"
+    : "monthly";
+  const selectedBillingCycleDay = isSelectedCorporate
+    ? selectedCustomer?.billing_cycle_day || 1
+    : 1;
+  const effectiveDueDays =
+    isSelectedCorporate && selectedCustomer?.payment_terms_days
+      ? selectedCustomer.payment_terms_days
+      : Number(settings?.due_days_after_issue ?? 7);
+
+  // Sync Auto & Quick period dates automatically whenever customer or cycle selector changes
+  useEffect(() => {
+    if (!selectedCustomer) return;
+    if (isSelectedCorporate) {
+      const computed = computeBillingPeriod({
+        billingCycle: selectedBillingCycle,
+        billingCycleDay: selectedBillingCycleDay,
+        billingMonth:
+          selectedBillingCycle === "weekly" ? undefined : billingMonth,
+        referenceDate:
+          selectedBillingCycle === "weekly" ? weeklyAnchorDate : todayIso,
+        half: selectedBillingCycle === "biweekly" ? billingCycleHalf : undefined,
+      });
+      setAutoPeriodStart(computed.periodStart);
+      setAutoPeriodEnd(computed.periodEnd);
+      setFromDate(computed.periodStart);
+      setToDate(computed.periodEnd);
+      if (selectedBillingCycle === "weekly" && computed.billingMonth !== billingMonth) {
+        setBillingMonth(computed.billingMonth);
+      }
+    } else {
+      const computed = computeBillingPeriod({
+        billingCycle: "monthly",
+        billingMonth,
+      });
+      setAutoPeriodStart(computed.periodStart);
+      setAutoPeriodEnd(computed.periodEnd);
+    }
+  }, [
+    selectedCustomer?.id,
+    isSelectedCorporate,
+    selectedBillingCycle,
+    selectedBillingCycleDay,
+    billingMonth,
+    billingCycleHalf,
+    weeklyAnchorDate,
+    todayIso,
+  ]);
+
+  // When switching to a new corporate customer, snap to that company's active cycle
+  useEffect(() => {
+    if (!selectedCustomer || selectedCustomer.customer_type !== "corporate") return;
+    const active = computeBillingPeriod({
+      billingCycle: selectedCustomer.billing_cycle || "monthly",
+      billingCycleDay: selectedCustomer.billing_cycle_day || 1,
+      referenceDate: todayIso,
+    });
+    setBillingMonth(active.billingMonth);
+    if (active.half) setBillingCycleHalf(active.half);
+    setWeeklyAnchorDate(todayIso);
+    setAutoPeriodStart(active.periodStart);
+    setAutoPeriodEnd(active.periodEnd);
+    setFromDate(active.periodStart);
+    setToDate(active.periodEnd);
+  }, [selectedCustomer?.id, todayIso]);
 
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
@@ -463,6 +547,12 @@ export default function BillingEnginePage() {
         }
       }
 
+      if (billingMode === "auto" && autoPeriodStart && autoPeriodEnd && autoPeriodStart > autoPeriodEnd) {
+        setError("Billing cycle From Date cannot be after To Date.");
+        setLoading(false);
+        return;
+      }
+
       const payload =
         billingMode === "quick"
           ? {
@@ -489,7 +579,16 @@ export default function BillingEnginePage() {
             }
           : {
               customerId: selectedCustomerId,
-              billingMonth,
+              billingMonth:
+                isSelectedCorporate && selectedBillingCycle === "weekly"
+                  ? autoPeriodEnd.slice(0, 7) || billingMonth
+                  : billingMonth,
+              periodStart: autoPeriodStart,
+              periodEnd: autoPeriodEnd,
+              billingCycleHalf:
+                isSelectedCorporate && selectedBillingCycle === "biweekly"
+                  ? billingCycleHalf
+                  : undefined,
               invoiceDate: billDateMode === "today" ? todayIso : customBillDate || todayIso,
               mode: "auto",
               orderType,
@@ -797,9 +896,39 @@ export default function BillingEnginePage() {
               </div>
 
               {selectedCustomerId && (
-                <div className="px-3.5 py-2 rounded-xl bg-stone-50 border border-stone-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600">
+                <div className="px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600">
                   {loadingSub ? (
-                    <span>Loading customer meal rates...</span>
+                    <span>Loading customer meal plan...</span>
+                  ) : isSelectedCorporate ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
+                          Corporate
+                        </span>
+                        <span className="font-semibold text-stone-800">
+                          Cycle:{" "}
+                          <strong className="text-amber-800">
+                            {formatBillingCycleBadge(
+                              selectedBillingCycle,
+                              selectedBillingCycleDay,
+                              selectedCustomer?.payment_terms_days
+                            )}
+                          </strong>
+                        </span>
+                        <Link
+                          href={`/admin/customers/${selectedCustomerId}`}
+                          className="text-thuso-700 font-semibold hover:underline"
+                        >
+                          Edit Cycle →
+                        </Link>
+                      </div>
+                      <Link
+                        href={`/admin/customers/${selectedCustomerId}?tab=menu`}
+                        className="text-indigo-700 font-semibold hover:underline"
+                      >
+                        Rates managed in Company Menu →
+                      </Link>
+                    </>
                   ) : customerSub ? (
                     <>
                       <span>
@@ -1351,27 +1480,136 @@ export default function BillingEnginePage() {
             </div>
           )}
 
-          {/* SECTION B: AUTO MONTHLY BILL (FROM DELIVERY RECORDS) */}
+          {/* SECTION B: AUTO CYCLE / MONTHLY BILL (FROM DELIVERY RECORDS) */}
           {billingMode === "auto" && (
-            <div className="pt-2 border-t border-stone-100">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Billing Month *
-                  </label>
-                  <input
-                    type="month"
-                    required
-                    value={billingMonth}
-                    onChange={(e) => setBillingMonth(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
-                  />
+            <div className="pt-2 border-t border-stone-100 space-y-3">
+              {isSelectedCorporate && (
+                <div className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <CalendarRange className="w-4 h-4 text-indigo-700 shrink-0" />
+                    <span className="text-indigo-950 font-semibold">
+                      Using company billing cycle:{" "}
+                      <strong>
+                        {formatBillingCycleLabel(selectedBillingCycle, selectedBillingCycleDay)}
+                      </strong>
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] font-bold text-indigo-900 bg-white px-2.5 py-1 rounded-lg border border-indigo-200">
+                    {formatDate(autoPeriodStart)} → {formatDate(autoPeriodEnd)}
+                  </span>
                 </div>
-                <div className="flex items-end">
-                  <div className="w-full p-2.5 rounded-xl bg-stone-50 border border-stone-200/80 text-[11px] text-stone-600">
-                    Pulls all deliveries marked <strong>Delivered</strong> or <strong>Extra</strong> for this month.
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {isSelectedCorporate && selectedBillingCycle === "weekly" ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Week Containing Date *
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setWeeklyAnchorDate(shiftIsoDate(weeklyAnchorDate, -7))}
+                        className="px-2.5 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-xs font-bold text-stone-700"
+                        title="Previous Week"
+                      >
+                        ←
+                      </button>
+                      <input
+                        type="date"
+                        required
+                        value={weeklyAnchorDate}
+                        onChange={(e) => setWeeklyAnchorDate(e.target.value || todayIso)}
+                        className="flex-1 px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setWeeklyAnchorDate(shiftIsoDate(weeklyAnchorDate, 7))}
+                        className="px-2.5 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-xs font-bold text-stone-700"
+                        title="Next Week"
+                      >
+                        →
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Billing Month *
+                    </label>
+                    <input
+                      type="month"
+                      required
+                      value={billingMonth}
+                      onChange={(e) => setBillingMonth(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm bg-white focus:outline-none focus:border-thuso-600 cursor-pointer"
+                    />
+                  </div>
+                )}
+
+                {isSelectedCorporate && selectedBillingCycle === "biweekly" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Fortnight Half
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 border border-stone-200">
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycleHalf(1)}
+                        className={cn(
+                          "px-2 py-1.5 rounded-lg text-xs font-bold transition-all",
+                          billingCycleHalf === 1
+                            ? "bg-white text-indigo-800 shadow-2xs"
+                            : "text-stone-600 hover:text-stone-900"
+                        )}
+                      >
+                        1st – 15th
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycleHalf(2)}
+                        className={cn(
+                          "px-2 py-1.5 rounded-lg text-xs font-bold transition-all",
+                          billingCycleHalf === 2
+                            ? "bg-white text-indigo-800 shadow-2xs"
+                            : "text-stone-600 hover:text-stone-900"
+                        )}
+                      >
+                        16th – End
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="sm:col-span-2 lg:col-span-1 grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      From Date
+                    </label>
+                    <input
+                      type="date"
+                      value={autoPeriodStart}
+                      onChange={(e) => setAutoPeriodStart(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border border-stone-200 text-xs bg-white focus:outline-none focus:border-thuso-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      To Date
+                    </label>
+                    <input
+                      type="date"
+                      value={autoPeriodEnd}
+                      onChange={(e) => setAutoPeriodEnd(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border border-stone-200 text-xs bg-white focus:outline-none focus:border-thuso-600"
+                    />
                   </div>
                 </div>
+              </div>
+
+              <div className="w-full p-2.5 rounded-xl bg-stone-50 border border-stone-200/80 text-[11px] text-stone-600">
+                Pulls all deliveries marked <strong>Ordered</strong>, <strong>Delivered</strong>, or <strong>Extra</strong> between{" "}
+                <strong>{formatDate(autoPeriodStart)}</strong> and <strong>{formatDate(autoPeriodEnd)}</strong>.
               </div>
             </div>
           )}
@@ -1433,7 +1671,10 @@ export default function BillingEnginePage() {
                   className="px-3 py-1.5 rounded-xl border border-amber-300 bg-white text-xs sm:text-sm font-semibold text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                 />
                 <span className="text-[11px] text-stone-500">
-                  Due Date will automatically be set 7 days after this bill date.
+                  Due Date will automatically be set {effectiveDueDays} days after this bill date
+                  {isSelectedCorporate && selectedCustomer?.payment_terms_days
+                    ? " (company payment terms)"
+                    : ""}.
                 </span>
               </div>
             )}
@@ -1685,7 +1926,17 @@ export default function BillingEnginePage() {
               ) : (
                 <>
                   <Calculator className="w-4 h-4" />
-                  <span>{loading ? "Calculating & Generating..." : "Generate Monthly Bill"}</span>
+                  <span>
+                    {loading
+                      ? "Calculating & Generating..."
+                      : isSelectedCorporate && selectedBillingCycle === "weekly"
+                      ? "Generate Weekly Bill"
+                      : isSelectedCorporate && selectedBillingCycle === "biweekly"
+                      ? "Generate Fortnightly Bill"
+                      : isSelectedCorporate && selectedBillingCycle === "custom_day"
+                      ? "Generate Cycle Bill"
+                      : "Generate Monthly Bill"}
+                  </span>
                 </>
               )}
             </button>

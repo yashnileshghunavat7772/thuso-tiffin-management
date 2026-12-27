@@ -16,6 +16,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Save,
   Info,
   Utensils,
@@ -26,8 +28,10 @@ import {
   Plus,
   ExternalLink,
   Building2,
+  SlidersHorizontal,
 } from "lucide-react";
 import { MealType, DeliveryStatus, DailyRegisterRow, DailyMenuOption } from "@/types";
+import { MENU_CATEGORY_MAP } from "@/lib/menuMeta";
 import {
   getDeliveryStatusDetails,
   getTodayDateIST,
@@ -112,6 +116,7 @@ export default function DailyRegisterPage() {
   const [savingDefaultMenu, setSavingDefaultMenu] = useState(false);
   const [selectedCorpDefaultId, setSelectedCorpDefaultId] = useState<string>("");
   const [savingCorpDefaultMenu, setSavingCorpDefaultMenu] = useState(false);
+  const [showDefaults, setShowDefaults] = useState(false);
 
   // Staged local changes keyed strictly by customer.id (prevents duplicates & enables "Save My Marks")
   const [draftMarks, setDraftMarks] = useState<Record<string, DraftMark>>({});
@@ -337,6 +342,14 @@ export default function DailyRegisterPage() {
     [corporateRows, selectedCorpDefaultId]
   );
 
+  const activeCorpMealOptions = useMemo(
+    () =>
+      (activeCorpRow?.menuOptions || []).filter(
+        (opt) => !opt.category || opt.category === selectedMeal
+      ),
+    [activeCorpRow, selectedMeal]
+  );
+
   const handleSetDefaultMenuForCorporate = async (corpCustomerId: string, nextItemId: string) => {
     const corpRow = corporateRows.find((r) => r.customer.id === corpCustomerId);
     if (!corpRow) return;
@@ -414,12 +427,14 @@ export default function DailyRegisterPage() {
     if (!existingRow || !currentMerged) return;
 
     const defaultQty = getDefaultQty(existingRow);
-    const defaultPlanPrice =
-      selectedMeal === "lunch"
-        ? Number(existingRow.subscription?.lunch_rate ?? 60)
-        : selectedMeal === "dinner"
-        ? Number(existingRow.subscription?.dinner_rate ?? 60)
-        : 0;
+    const isCorpRow = existingRow.customer.customer_type === "corporate";
+    const defaultPlanPrice = isCorpRow
+      ? 0
+      : selectedMeal === "lunch"
+      ? Number(existingRow.subscription?.lunch_rate ?? 60)
+      : selectedMeal === "dinner"
+      ? Number(existingRow.subscription?.dinner_rate ?? 60)
+      : 0;
 
     // Preserve active status, or mark ordered immediately when picking a menu item on a pending row
     const nextStatus: DeliveryStatus =
@@ -898,19 +913,19 @@ export default function DailyRegisterPage() {
     const isCorpRow = r.customer.customer_type === "corporate";
     const defQty = getDefaultQty(r);
     const activeQty = Math.max(1, r.quantity || defQty);
-    const defPlanRate =
-      selectedMeal === "lunch"
-        ? Number(r.subscription?.lunch_rate ?? 60)
-        : selectedMeal === "dinner"
-        ? Number(r.subscription?.dinner_rate ?? 60)
-        : 0;
+    const defPlanRate = isCorpRow
+      ? 0
+      : selectedMeal === "lunch"
+      ? Number(r.subscription?.lunch_rate ?? 60)
+      : selectedMeal === "dinner"
+      ? Number(r.subscription?.dinner_rate ?? 60)
+      : 0;
     const regRate = Number(r.effectivePrice ?? defPlanRate);
-    const exRate = Number(r.subscription?.extra_meal_rate ?? 70);
+    const exRate = isCorpRow ? 0 : Number(r.subscription?.extra_meal_rate ?? 70);
     if (r.selectedMenuItemId) return sum + activeQty * regRate;
     if (isCorpRow) {
-      return st === "extra" && activeQty > defQty
-        ? sum + defQty * regRate + (activeQty - defQty) * exRate
-        : sum + activeQty * regRate;
+      if (regRate <= 0) return sum;
+      return sum + activeQty * regRate;
     }
     return sum + (activeQty > 1 ? regRate + (activeQty - 1) * exRate : regRate);
   }, 0);
@@ -925,20 +940,29 @@ export default function DailyRegisterPage() {
   const hasActiveFilters =
     searchQuery.trim() !== "" || typeFilter !== "all" || statusFilter !== "all";
 
+  const activeDefaultIndividual = defaultMenuItemId
+    ? universalMenuOptions.find((o) => o.id === defaultMenuItemId) || null
+    : null;
+  const activeDefaultCorp = activeCorpRow?.defaultCompanyMenuItemId
+    ? activeCorpMealOptions.find((o) => o.id === activeCorpRow.defaultCompanyMenuItemId) || null
+    : null;
+  const activeMealLabel = MENU_CATEGORY_MAP[selectedMeal]?.label || selectedMeal;
+
   return (
-    <div className="space-y-6 pb-36 md:pb-24">
+    <div className="space-y-3.5 sm:space-y-5 pb-36 md:pb-24">
       {/* Header: Title & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-2xl font-bold tracking-tight text-stone-900">
-              Daily Tiffin Entry (WhatsApp Poll Digitizer)
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-stone-900">
+              <span className="sm:hidden">Daily Register</span>
+              <span className="hidden sm:inline">Daily Tiffin Entry (WhatsApp Poll Digitizer)</span>
             </h1>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
               DAILY ORDERS
             </span>
           </div>
-          <p className="text-xs text-stone-500 mt-0.5">
+          <p className="hidden sm:block text-xs text-stone-500 mt-0.5">
             Mark daily YES / NO votes or deliveries, edit any entry anytime without duplicates, and click{" "}
             <strong className="text-stone-800">Save My Marks</strong> to sync across Delivery Logs &amp; Billing.
           </p>
@@ -947,19 +971,19 @@ export default function DailyRegisterPage() {
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <Link
             href={`/admin/deliveries?date=${selectedDate}&meal=${selectedMeal}`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-700 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-700 transition-colors shadow-2xs"
           >
-            <span>Delivery Logs</span>
+            <span>Logs</span>
             <ExternalLink className="w-3 h-3 text-stone-400" />
           </Link>
 
           <button
             onClick={() => fetchRegister(selectedDate, selectedMeal)}
             disabled={loading || saving}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-700 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-700 transition-colors shadow-2xs"
           >
             <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
-            <span>Refresh</span>
+            <span className="hidden sm:inline">Refresh</span>
           </button>
 
           <button
@@ -967,7 +991,7 @@ export default function DailyRegisterPage() {
             onClick={handleSaveMarks}
             disabled={saving || dirtyCount === 0}
             className={cn(
-              "inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm",
+              "inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm",
               dirtyCount > 0
                 ? "bg-amber-500 hover:bg-amber-600 text-stone-950 ring-2 ring-amber-300"
                 : "bg-stone-100 text-stone-400 border border-stone-200 cursor-default"
@@ -978,22 +1002,22 @@ export default function DailyRegisterPage() {
               {saving
                 ? "Saving..."
                 : dirtyCount > 0
-                ? `Save My Marks (${dirtyCount})`
-                : "All Marks Saved"}
+                ? `Save (${dirtyCount})`
+                : "Saved"}
             </span>
           </button>
         </div>
       </div>
 
       {/* PROMINENT KITCHEN PREPARATION TOTALS BANNER */}
-      <div className="hero-charcoal text-white rounded-3xl p-5 sm:p-6 shadow-xl border border-stone-700/70">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 text-[11px] font-bold tracking-wide">
-              <Utensils className="w-3.5 h-3.5" />
-              <span>Kitchen Order Count — {formatDate(selectedDate)}</span>
+      <div className="hero-charcoal text-white rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-xl border border-stone-700/70">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-5">
+          <div className="space-y-1.5 sm:space-y-2">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 text-[10px] sm:text-[11px] font-bold tracking-wide">
+              <Utensils className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>Kitchen Count — {formatDate(selectedDate)}</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
               <span>{yesOrdersTiffins} {mealUnitLabel} Active</span>
               {estMealBilling > 0 && (
                 <span className="text-sm sm:text-base font-bold text-[#E5A93C] tabular-nums">
@@ -1001,33 +1025,33 @@ export default function DailyRegisterPage() {
                 </span>
               )}
             </h2>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-200">
-              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/15 font-semibold text-white">
-                {orderedCount} Ordered (YES)
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] sm:text-[11px] text-stone-200">
+              <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/15 font-semibold text-white">
+                {orderedCount} YES
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 font-semibold text-emerald-200">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 font-semibold text-emerald-200">
                 {deliveredCount} Delivered
               </span>
               {corporateOrdersTiffins > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/25 border border-indigo-400/35 font-semibold text-indigo-100">
-                  {corporateOrdersTiffins} Corporate Employee
+                <span className="px-2 py-0.5 rounded-full bg-indigo-500/25 border border-indigo-400/35 font-semibold text-indigo-100">
+                  {corporateOrdersTiffins} Corp
                 </span>
               )}
               {extraCount > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/30 font-semibold text-sky-200">
+                <span className="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/30 font-semibold text-sky-200">
                   {extraCount} Extra
                 </span>
               )}
-              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-stone-300">
-                {noVotesCount} NO / Cancelled
+              <span className="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-stone-300">
+                {noVotesCount} NO
               </span>
             </div>
             {/* Poll Completion Progress Bar */}
             {mergedRows.length > 0 && (
-              <div className="pt-2 max-w-md space-y-1">
+              <div className="pt-1 max-w-md space-y-1">
                 <div className="flex items-center justify-between text-[11px] font-semibold text-stone-300 tabular-nums">
                   <span>
-                    Marked: <strong className="text-white">{markedCount} / {mergedRows.length}</strong> ({markedPct}%)
+                    Marked: <strong className="text-white">{markedCount}/{mergedRows.length}</strong> ({markedPct}%)
                   </span>
                   <span className={pendingVotesCount > 0 ? "text-amber-300" : "text-emerald-300"}>
                     {pendingVotesCount > 0 ? `${pendingVotesCount} pending` : "All caught up ✓"}
@@ -1047,15 +1071,15 @@ export default function DailyRegisterPage() {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {pendingVotesCount > 0 && (
               <button
                 type="button"
                 onClick={handleMarkPendingYes}
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-xs sm:text-sm transition-all"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-xs transition-all"
               >
-                <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
                 <span>Mark Pending YES ({pendingVotesCount})</span>
               </button>
             )}
@@ -1065,10 +1089,10 @@ export default function DailyRegisterPage() {
                 type="button"
                 onClick={handleSaveMarks}
                 disabled={saving}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs sm:text-sm shadow-md transition-all"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow-md transition-all"
               >
-                <Save className="w-4 h-4" />
-                <span>{saving ? "Saving..." : `Save My Marks (${dirtyCount})`}</span>
+                <Save className="w-3.5 h-3.5" />
+                <span>{saving ? "Saving..." : `Save Marks (${dirtyCount})`}</span>
               </button>
             )}
 
@@ -1076,43 +1100,43 @@ export default function DailyRegisterPage() {
               type="button"
               onClick={handleMarkAllDelivered}
               disabled={saving || orderedCount === 0}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-stone-950 font-bold text-xs sm:text-sm shadow-md transition-all"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-stone-950 font-bold text-xs shadow-md transition-all"
             >
-              <Truck className="w-4 h-4" />
-              <span>Mark YES Orders Delivered ({orderedCount})</span>
+              <Truck className="w-3.5 h-3.5" />
+              <span>Deliver YES ({orderedCount})</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Date & Meal Selector Controls */}
-      <div className="bg-white border border-stone-200/80 rounded-2xl p-4 sm:p-5 card-elevated space-y-3.5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Date, Meal Tabs & Collapsible Defaults Strip */}
+      <div className="bg-white border border-stone-200/80 rounded-2xl p-3 sm:p-4 card-elevated space-y-2.5 sm:space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
         {/* Date Navigator */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => handleDateShift(-1)}
-            className="p-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-600 transition-colors"
+            className="p-1.5 sm:p-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-600 transition-colors"
             title="Previous Day"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50">
-            <CalendarIcon className="w-4 h-4 text-thuso-600" />
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 flex-1 sm:flex-initial">
+            <CalendarIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-thuso-600 shrink-0" />
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => tryChangeDate(e.target.value)}
-              className="bg-transparent text-xs sm:text-sm font-bold text-stone-800 outline-none cursor-pointer"
+              className="bg-transparent text-xs sm:text-sm font-bold text-stone-800 outline-none cursor-pointer w-full"
             />
           </div>
 
           <button
             type="button"
             onClick={() => handleDateShift(1)}
-            className="p-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-600 transition-colors"
+            className="p-1.5 sm:p-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-600 transition-colors"
             title="Next Day"
           >
             <ChevronRight className="w-4 h-4" />
@@ -1122,13 +1146,14 @@ export default function DailyRegisterPage() {
             type="button"
             onClick={() => tryChangeDate(todayDate)}
             className={cn(
-              "px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border",
+              "px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors border whitespace-nowrap",
               selectedDate === todayDate
                 ? "bg-thuso-600 text-white border-thuso-600"
                 : "border-stone-200 bg-white hover:bg-stone-50 text-stone-700"
             )}
           >
-            Today ({formatShortDateIST(todayDate)})
+            Today
+            <span className="hidden sm:inline"> ({formatShortDateIST(todayDate)})</span>
           </button>
         </div>
 
@@ -1142,7 +1167,7 @@ export default function DailyRegisterPage() {
                 type="button"
                 onClick={() => tryChangeMeal(tab.id)}
                 className={cn(
-                  "flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-sm font-bold transition-all whitespace-nowrap",
+                  "flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-sm font-bold transition-all whitespace-nowrap",
                   active
                     ? cn("bg-white shadow-sm", tab.activeText)
                     : "text-stone-600 hover:text-stone-900"
@@ -1159,141 +1184,183 @@ export default function DailyRegisterPage() {
         </div>
         </div>
 
-        {/* Compact 2-Column Defaults Strip (Individuals + Corporate side-by-side) */}
-        <div
-          className={cn(
-            "pt-3 border-t border-stone-100 grid gap-2.5 text-xs",
-            corporateRows.length > 0 && activeCorpRow
-              ? "grid-cols-1 lg:grid-cols-2"
-              : "grid-cols-1"
-          )}
-        >
-          {/* Individuals Default */}
-          <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-              <span className="inline-flex items-center gap-1.5 font-bold text-amber-950 whitespace-nowrap">
-                <MealTabIcon meal={selectedMeal} className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span className="capitalize">Individual Default:</span>
+        {/* Compact Collapsible Defaults Summary Bar */}
+        <div className="pt-2 border-t border-stone-100">
+          <button
+            type="button"
+            onClick={() => setShowDefaults((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 text-left text-[11px] rounded-xl px-2.5 py-1.5 bg-stone-50/90 hover:bg-stone-100/90 border border-stone-200/80 transition-colors"
+            aria-expanded={showDefaults}
+          >
+            <div className="flex items-center gap-2 min-w-0 truncate">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+              <span className="font-bold text-stone-700 shrink-0">
+                {activeMealLabel} Defaults:
               </span>
-
-              {universalMenuOptions.length > 0 ? (
-                <select
-                  value={defaultMenuItemId || ""}
-                  disabled={savingDefaultMenu}
-                  onChange={(e) => handleSetDefaultMenuForIndividuals(e.target.value)}
-                  aria-label={`Default ${selectedMeal} menu for individual customers`}
-                  className="flex-1 min-w-[160px] max-w-[260px] px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none cursor-pointer disabled:opacity-60"
-                >
-                  <option value="">None (use plan rate)</option>
-                  {universalMenuOptions.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.name} — {formatCurrency(opt.rate)}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <Link
-                  href="/admin/menu"
-                  className="text-amber-800 font-semibold hover:underline"
-                >
-                  + Add {selectedMeal} in Universal Menu →
-                </Link>
-              )}
-            </div>
-
-            {defaultMenuItemId && (
-              <button
-                type="button"
-                onClick={handleApplyDefaultToIndividuals}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 text-[11px] font-bold transition-colors whitespace-nowrap"
-              >
-                <CheckCircle2 className="w-3 h-3" />
-                <span>Apply All</span>
-              </button>
-            )}
-          </div>
-
-          {/* Corporate Default */}
-          {corporateRows.length > 0 && activeCorpRow && (
-            <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-                <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950 whitespace-nowrap">
-                  <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>Corporate:</span>
+              <span className="truncate text-stone-600">
+                <span className="font-semibold text-amber-800">
+                  Ind: {activeDefaultIndividual ? `${activeDefaultIndividual.name} (${formatCurrency(activeDefaultIndividual.rate)})` : "Plan rate"}
                 </span>
-
-                {corporateRows.length > 1 ? (
-                  <select
-                    value={selectedCorpDefaultId}
-                    onChange={(e) => setSelectedCorpDefaultId(e.target.value)}
-                    aria-label="Select corporate company"
-                    className="px-2 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-bold text-indigo-950 focus:outline-none cursor-pointer max-w-[140px]"
-                  >
-                    {corporateRows.map((cr) => (
-                      <option key={cr.customer.id} value={cr.customer.id}>
-                        {cr.customer.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="px-2 py-0.5 rounded-md bg-white text-indigo-900 border border-indigo-200 font-bold truncate max-w-[120px]">
-                    {activeCorpRow.customer.name}
-                  </span>
+                {corporateRows.length > 0 && activeCorpRow && (
+                  <>
+                    <span className="mx-1.5 text-stone-300">•</span>
+                    <span className="font-semibold text-indigo-800">
+                      {activeCorpRow.customer.name}:{" "}
+                      {activeDefaultCorp
+                        ? `${activeDefaultCorp.name} (${formatCurrency(activeDefaultCorp.rate)})`
+                        : "Manual"}
+                    </span>
+                  </>
                 )}
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 font-bold text-thuso-700 shrink-0">
+              <span>{showDefaults ? "Hide" : "Edit"}</span>
+              {showDefaults ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </span>
+          </button>
 
-                {(activeCorpRow.menuOptions || []).length > 0 ? (
-                  <select
-                    value={activeCorpRow.defaultCompanyMenuItemId || ""}
-                    disabled={savingCorpDefaultMenu}
-                    onChange={(e) =>
-                      handleSetDefaultMenuForCorporate(activeCorpRow.customer.id, e.target.value)
-                    }
-                    aria-label={`Default ${selectedMeal} menu for ${activeCorpRow.customer.name}`}
-                    className="flex-1 min-w-[150px] max-w-[230px] px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none cursor-pointer disabled:opacity-60"
+          {showDefaults && (
+            <div
+              className={cn(
+                "mt-2.5 grid gap-2.5 text-xs",
+                corporateRows.length > 0 && activeCorpRow
+                  ? "grid-cols-1 lg:grid-cols-2"
+                  : "grid-cols-1"
+              )}
+            >
+              {/* Individuals Default */}
+              <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-amber-950 whitespace-nowrap">
+                    <MealTabIcon meal={selectedMeal} className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span className="capitalize">Individual Default:</span>
+                  </span>
+
+                  {universalMenuOptions.length > 0 ? (
+                    <select
+                      value={defaultMenuItemId || ""}
+                      disabled={savingDefaultMenu}
+                      onChange={(e) => handleSetDefaultMenuForIndividuals(e.target.value)}
+                      aria-label={`Default ${selectedMeal} menu for individual customers`}
+                      className="flex-1 min-w-[160px] max-w-[260px] px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none cursor-pointer disabled:opacity-60"
+                    >
+                      <option value="">None (use plan rate)</option>
+                      {universalMenuOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.name} — {formatCurrency(opt.rate)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Link
+                      href="/admin/menu"
+                      className="text-amber-800 font-semibold hover:underline"
+                    >
+                      + Add {selectedMeal} in Universal Menu →
+                    </Link>
+                  )}
+                </div>
+
+                {defaultMenuItemId && (
+                  <button
+                    type="button"
+                    onClick={handleApplyDefaultToIndividuals}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 text-[11px] font-bold transition-colors whitespace-nowrap"
                   >
-                    <option value="">None (manual)</option>
-                    {(activeCorpRow.menuOptions || []).map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.name} — {formatCurrency(opt.rate)}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <Link
-                    href={`/admin/customers/${activeCorpRow.customer.id}?tab=menu`}
-                    className="text-indigo-700 font-semibold hover:underline truncate"
-                  >
-                    + Setup Company Menu →
-                  </Link>
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Apply All</span>
+                  </button>
                 )}
               </div>
 
-              {activeCorpRow.defaultCompanyMenuItemId && (
-                <button
-                  type="button"
-                  onClick={handleApplyDefaultToCorporate}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors whitespace-nowrap"
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Apply</span>
-                </button>
+              {/* Corporate Default */}
+              {corporateRows.length > 0 && activeCorpRow && (
+                <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950 whitespace-nowrap">
+                      <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <span>Corporate:</span>
+                    </span>
+
+                    {corporateRows.length > 1 ? (
+                      <select
+                        value={selectedCorpDefaultId}
+                        onChange={(e) => setSelectedCorpDefaultId(e.target.value)}
+                        aria-label="Select corporate company"
+                        className="px-2 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-bold text-indigo-950 focus:outline-none cursor-pointer max-w-[140px]"
+                      >
+                        {corporateRows.map((cr) => (
+                          <option key={cr.customer.id} value={cr.customer.id}>
+                            {cr.customer.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md bg-white text-indigo-900 border border-indigo-200 font-bold truncate max-w-[120px]">
+                        {activeCorpRow.customer.name}
+                      </span>
+                    )}
+
+                    {activeCorpMealOptions.length > 0 ? (
+                      <select
+                        value={activeCorpRow.defaultCompanyMenuItemId || ""}
+                        disabled={savingCorpDefaultMenu}
+                        onChange={(e) =>
+                          handleSetDefaultMenuForCorporate(activeCorpRow.customer.id, e.target.value)
+                        }
+                        aria-label={`Default ${selectedMeal} menu for ${activeCorpRow.customer.name}`}
+                        className="flex-1 min-w-[150px] max-w-[230px] px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white text-xs font-semibold text-stone-900 focus:outline-none cursor-pointer disabled:opacity-60"
+                      >
+                        <option value="">None (manual)</option>
+                        {activeCorpMealOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.name} — {formatCurrency(opt.rate)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Link
+                        href={`/admin/customers/${activeCorpRow.customer.id}?tab=menu`}
+                        className="text-indigo-700 font-semibold hover:underline truncate"
+                      >
+                        + Add {selectedMeal} in Company Menu →
+                      </Link>
+                    )}
+                  </div>
+
+                  {activeCorpRow.defaultCompanyMenuItemId && (
+                    <button
+                      type="button"
+                      onClick={handleApplyDefaultToCorporate}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Apply</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
         </div>
       </div>
 
-      {/* Mode Switcher, Search & Quick Filter Chips */}
-      <div className="bg-white border border-stone-200/80 rounded-2xl p-4 card-elevated space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Mode Switcher, Search & Single-Row Quick Filter Strip */}
+      <div className="bg-white border border-stone-200/80 rounded-2xl p-3 sm:p-4 card-elevated space-y-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search customer by name, phone, or THU ID..."
+              placeholder="Search name, phone, or ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
+              className="w-full pl-9 pr-8 py-1.5 sm:py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-none focus:border-thuso-600"
             />
             {searchQuery && (
               <button
@@ -1307,27 +1374,26 @@ export default function DailyRegisterPage() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-            <span className="text-stone-500">Mode:</span>
+          <div className="flex items-center gap-1.5 text-xs font-semibold shrink-0">
             <button
               type="button"
               onClick={() => setActiveTabMode("poll")}
               className={cn(
-                "px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
+                "px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
                 activeTabMode === "poll"
                   ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
                   : "bg-white border-stone-200 text-stone-700 hover:bg-stone-50"
               )}
             >
               <MessageSquare className="w-3.5 h-3.5" />
-              <span>WhatsApp Poll</span>
+              <span>Poll</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTabMode("delivery")}
               className={cn(
-                "px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
+                "px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5",
                 activeTabMode === "delivery"
                   ? "bg-thuso-600 text-white border-thuso-600 shadow-2xs"
                   : "bg-white border-stone-200 text-stone-700 hover:bg-stone-50"
@@ -1339,13 +1405,13 @@ export default function DailyRegisterPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 text-[11px] font-bold">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar lg:flex-wrap lg:justify-between pt-2 border-t border-stone-100 text-[11px] font-bold">
+          <div className="flex items-center gap-1.5 shrink-0">
             {(
               [
                 { id: "all", label: `All (${mergedRows.length})` },
                 { id: "pending", label: `Pending (${pendingVotesCount})` },
-                { id: "yes", label: `YES Active (${orderedCount + deliveredCount})` },
+                { id: "yes", label: `YES (${orderedCount + deliveredCount})` },
                 { id: "delivered", label: `Delivered (${deliveredCount})` },
                 { id: "extra", label: `Extra (${extraCount})` },
                 { id: "no", label: `NO (${noVotesCount})` },
@@ -1356,7 +1422,7 @@ export default function DailyRegisterPage() {
                 type="button"
                 onClick={() => setStatusFilter(chip.id)}
                 className={cn(
-                  "px-2.5 py-1 rounded-lg border transition-all tabular-nums",
+                  "px-2.5 py-1 rounded-lg border transition-all tabular-nums whitespace-nowrap",
                   statusFilter === chip.id
                     ? chip.id === "pending" && pendingVotesCount > 0
                       ? "bg-amber-500 text-stone-950 border-amber-500"
@@ -1371,12 +1437,14 @@ export default function DailyRegisterPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg border border-stone-200">
+          <div className="w-px h-4 bg-stone-200 shrink-0 lg:hidden" />
+
+          <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg border border-stone-200 shrink-0">
             {(
               [
                 { id: "all", label: "All" },
-                { id: "individual", label: "Individual" },
-                { id: "corporate", label: "Corporate" },
+                { id: "individual", label: "Ind" },
+                { id: "corporate", label: "Corp" },
               ] as const
             ).map((t) => (
               <button
@@ -1384,7 +1452,7 @@ export default function DailyRegisterPage() {
                 type="button"
                 onClick={() => setTypeFilter(t.id)}
                 className={cn(
-                  "px-2.5 py-1 rounded-md transition-all",
+                  "px-2.5 py-1 rounded-md transition-all whitespace-nowrap",
                   typeFilter === t.id
                     ? "bg-white text-stone-900 shadow-2xs"
                     : "text-stone-500 hover:text-stone-900"
@@ -1451,36 +1519,49 @@ export default function DailyRegisterPage() {
                 row.effectiveStatus === "not_taken";
               const isCancelled = row.effectiveStatus === "cancelled";
               const isActiveMeal = isOrdered || isDelivered || isExtra;
-              const defaultPlanRate =
-                selectedMeal === "lunch"
-                  ? Number(row.subscription?.lunch_rate ?? 60)
-                  : selectedMeal === "dinner"
-                  ? Number(row.subscription?.dinner_rate ?? 60)
-                  : 0;
-              const regularRate = row.selectedMenuItemId
-                ? Number(row.effectivePrice ?? defaultPlanRate)
-                : Number(row.effectivePrice ?? defaultPlanRate);
-              const extraRate = Number(row.subscription?.extra_meal_rate ?? 70);
+              const defaultPlanRate = isCorp
+                ? 0
+                : selectedMeal === "lunch"
+                ? Number(row.subscription?.lunch_rate ?? 60)
+                : selectedMeal === "dinner"
+                ? Number(row.subscription?.dinner_rate ?? 60)
+                : 0;
+              const regularRate = Number(row.effectivePrice ?? defaultPlanRate);
+              const extraRate = isCorp ? 0 : Number(row.subscription?.extra_meal_rate ?? 70);
               const rowMenuOptions = row.menuOptions || [];
+              const currentCatOptions = rowMenuOptions.filter(
+                (opt) => !opt.category || opt.category === selectedMeal
+              );
+              const otherCatOptions = rowMenuOptions.filter(
+                (opt) => opt.category && opt.category !== selectedMeal
+              );
               const activeQty = isActiveMeal ? Math.max(1, row.quantity || defaultQty) : defaultQty;
               const corpExtraQty = isCorp && isExtra ? Math.max(0, activeQty - defaultQty) : 0;
               const corpRegQty = isCorp && isExtra ? Math.min(activeQty, defaultQty) : activeQty;
               const hasSelectedMenu = Boolean(row.selectedMenuItemId);
+              const hasPricedRate = !isCorp || hasSelectedMenu || regularRate > 0;
               const displayAmount = hasSelectedMenu
                 ? activeQty * regularRate
                 : isCorp
-                ? isExtra && activeQty > defaultQty
-                  ? defaultQty * regularRate + corpExtraQty * extraRate
-                  : activeQty * regularRate
+                ? regularRate > 0
+                  ? activeQty * regularRate
+                  : 0
                 : activeQty > 1
                 ? regularRate + (activeQty - 1) * extraRate
                 : regularRate;
+              const subLineParts: string[] = [];
+              if (isCorp && row.customer.contact_person) {
+                subLineParts.push(`HR: ${row.customer.contact_person}`);
+              }
+              if (row.customer.address) {
+                subLineParts.push(row.customer.address);
+              }
 
               return (
                 <div
                   key={row.customer.id}
                   className={cn(
-                    "p-4 sm:px-6 sm:py-3.5 md:grid md:grid-cols-12 gap-4 items-center transition-colors border-l-[3px]",
+                    "p-3.5 sm:px-6 sm:py-3.5 md:grid md:grid-cols-12 gap-3 sm:gap-4 items-center transition-colors border-l-[3px]",
                     row.isDirty
                       ? "bg-amber-50/60 border-l-amber-500"
                       : isDelivered
@@ -1495,8 +1576,8 @@ export default function DailyRegisterPage() {
                   )}
                 >
                   {/* Customer Info */}
-                  <div className="md:col-span-3 flex items-center justify-between md:justify-start gap-3">
-                    <div>
+                  <div className="md:col-span-3 flex items-start justify-between md:justify-start gap-2">
+                    <div className="min-w-0">
                       <div className="font-extrabold text-stone-900 text-sm flex items-center flex-wrap gap-1.5">
                         <Link
                           href={
@@ -1528,7 +1609,13 @@ export default function DailyRegisterPage() {
                       <div className="text-[11px] text-stone-400 font-medium flex items-center flex-wrap gap-1.5 mt-0.5 tabular-nums">
                         <span>{row.customer.customer_number}</span>
                         <span>•</span>
-                        <span>{formatCurrency(displayAmount)}</span>
+                        {hasPricedRate ? (
+                          <span>{formatCurrency(displayAmount)}</span>
+                        ) : (
+                          <span className="text-amber-700 font-semibold">
+                            Pick menu for rate
+                          </span>
+                        )}
                         {activeQty > 1 && (
                           <span
                             className={cn(
@@ -1536,21 +1623,16 @@ export default function DailyRegisterPage() {
                               isCorp ? "text-indigo-700" : "text-amber-700"
                             )}
                           >
-                            ({activeQty} {isCorp ? "emp." : ""} tiffins)
+                            ({activeQty} {isCorp ? "emp." : "tiffins"})
                           </span>
                         )}
                       </div>
-                      {isCorp && row.customer.contact_person && (
-                        <div className="text-[10px] text-indigo-700 font-medium mt-0.5">
-                          HR / Contact: {row.customer.contact_person}
-                        </div>
-                      )}
                     </div>
 
                     {/* Mobile Status Badge */}
                     <span
                       className={cn(
-                        "md:hidden px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border whitespace-nowrap",
+                        "md:hidden px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border whitespace-nowrap shrink-0",
                         statusInfo.color
                       )}
                     >
@@ -1558,22 +1640,17 @@ export default function DailyRegisterPage() {
                     </span>
                   </div>
 
-                  {/* Delivery Notes, Address & Current Saved Status */}
-                  <div className="md:col-span-4 text-xs text-stone-500 mt-2 md:mt-0 space-y-1.5">
-                    <div className="flex items-center gap-2 flex-wrap">
+                  {/* Menu of the Day & Single-Line Details */}
+                  <div className="md:col-span-4 text-xs text-stone-500 mt-2 md:mt-0 space-y-1">
+                    <div className="hidden md:flex items-center gap-2 flex-wrap">
                       <span
                         className={cn(
-                          "hidden md:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border",
+                          "inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border",
                           statusInfo.color
                         )}
                       >
                         {statusInfo.label}
                       </span>
-                      {isCorp && !isExtra && (
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
-                          Default: {defaultQty} {selectedMeal}
-                        </span>
-                      )}
                       {isExtra && !isCorp && (row.quantity || 1) > 1 && (
                         <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
                           1 Regular + {(row.quantity || 2) - 1} Extra
@@ -1585,8 +1662,8 @@ export default function DailyRegisterPage() {
                         </span>
                       )}
                     </div>
-                    {/* Menu of the Day Selector (Company Menu for Corporate, Universal Menu for Individual) */}
-                    <div className="pt-0.5 flex flex-wrap items-center gap-1.5">
+                    {/* Menu of the Day Selector (shows active meal first + all other menu items in optgroup) */}
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {rowMenuOptions.length > 0 ? (
                         <>
                           <select
@@ -1600,26 +1677,57 @@ export default function DailyRegisterPage() {
                             }
                             aria-label={`Menu of the day for ${row.customer.name}`}
                             className={cn(
-                              "flex-1 min-w-[180px] max-w-[290px] px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold focus:outline-none cursor-pointer",
+                              "w-full sm:w-auto sm:flex-1 sm:min-w-[200px] sm:max-w-[300px] px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold focus:outline-none cursor-pointer",
                               row.selectedMenuItemId
                                 ? isCorp
                                   ? "bg-indigo-50/70 border-indigo-300 text-indigo-950"
                                   : "bg-amber-50/70 border-amber-300 text-amber-950"
+                                : isCorp
+                                ? "bg-amber-50/40 border-amber-300 text-amber-900"
                                 : "bg-white border-stone-200 text-stone-600"
                             )}
                           >
                             <option value="">
                               {isCorp
-                                ? `Select ${selectedMeal} menu (${rowMenuOptions.length})...`
+                                ? currentCatOptions.length > 0
+                                  ? `Select ${selectedMeal} menu (${currentCatOptions.length}/${rowMenuOptions.length})...`
+                                  : `Select menu item (${rowMenuOptions.length} items)...`
                                 : defaultPlanRate > 0
                                 ? `Default Plan (${formatCurrency(defaultPlanRate)})`
-                                : `Select ${selectedMeal} item...`}
+                                : `Select ${selectedMeal} item (${rowMenuOptions.length})...`}
                             </option>
-                            {rowMenuOptions.map((opt) => (
-                              <option key={opt.id} value={opt.id}>
-                                {opt.name} — {formatCurrency(opt.rate)}
-                              </option>
-                            ))}
+                            {otherCatOptions.length > 0 ? (
+                              <>
+                                {currentCatOptions.length > 0 && (
+                                  <optgroup label={`${activeMealLabel} Menu (${currentCatOptions.length})`}>
+                                    {currentCatOptions.map((opt) => (
+                                      <option key={opt.id} value={opt.id}>
+                                        {opt.name} — {formatCurrency(opt.rate)}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )}
+                                <optgroup
+                                  label={
+                                    isCorp
+                                      ? `Other Company Menu Items (${otherCatOptions.length})`
+                                      : `Other Universal Menu Items (${otherCatOptions.length})`
+                                  }
+                                >
+                                  {otherCatOptions.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      {opt.name} ({opt.category ? MENU_CATEGORY_MAP[opt.category]?.shortLabel || opt.category : "Other"}) — {formatCurrency(opt.rate)}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              </>
+                            ) : (
+                              currentCatOptions.map((opt) => (
+                                <option key={opt.id} value={opt.id}>
+                                  {opt.name} — {formatCurrency(opt.rate)}
+                                </option>
+                              ))
+                            )}
                           </select>
                           {(() => {
                             const rowDefId = isCorp
@@ -1649,6 +1757,16 @@ export default function DailyRegisterPage() {
                                 </button>
                               );
                             }
+                            if (isCorp && currentCatOptions.length === 0) {
+                              return (
+                                <Link
+                                  href={`/admin/customers/${row.customer.id}?tab=menu`}
+                                  className="text-[10px] font-bold text-indigo-700 hover:underline shrink-0"
+                                >
+                                  + Add {selectedMeal}
+                                </Link>
+                              );
+                            }
                             return null;
                           })()}
                         </>
@@ -1668,9 +1786,11 @@ export default function DailyRegisterPage() {
                         </Link>
                       )}
                     </div>
-                    <div className="truncate text-[11px] text-stone-500">
-                      {row.customer.address}
-                    </div>
+                    {subLineParts.length > 0 && (
+                      <div className="truncate text-[11px] text-stone-400">
+                        {subLineParts.join(" • ")}
+                      </div>
+                    )}
                     {row.customer.delivery_notes && (
                       <div className="text-[11px] text-amber-800 font-medium truncate">
                         📌 {row.customer.delivery_notes}
@@ -1861,6 +1981,7 @@ export default function DailyRegisterPage() {
                         {isCorp ? (
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={1}
                             value={activeQty}
                             onChange={(e) => {
@@ -1923,9 +2044,9 @@ export default function DailyRegisterPage() {
         )}
       </div>
 
-      {/* Floating Bottom Save Bar when there are unsaved changes */}
+      {/* Floating Bottom Save Bar when there are unsaved changes (safe-area aware above bottom nav) */}
       {dirtyCount > 0 && (
-        <div className="fixed bottom-20 left-3 right-3 md:bottom-5 md:left-72 md:right-6 z-40">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5rem)] left-3 right-3 md:bottom-5 md:left-72 md:right-6 z-40">
           <div className="max-w-4xl mx-auto bg-[#181c24] text-white rounded-2xl px-4 sm:px-6 py-3.5 shadow-2xl border border-stone-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
