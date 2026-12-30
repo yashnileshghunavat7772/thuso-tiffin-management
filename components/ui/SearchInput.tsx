@@ -101,14 +101,16 @@ export default function SearchInput({
       />
 
       {value ? (
-        <button
-          type="button"
-          onClick={handleClear}
-          aria-label="Clear search"
-          className="animate-pop-in absolute right-2 top-1/2 -translate-y-1/2 z-10 w-5 h-5 rounded-full bg-stone-200/80 hover:bg-amber-100 text-stone-600 hover:text-amber-800 flex items-center justify-center transition-colors"
-        >
-          <X className="w-3 h-3" strokeWidth={2.5} />
-        </button>
+        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={handleClear}
+            aria-label="Clear search"
+            className="animate-pop-in w-5 h-5 rounded-full bg-stone-200/80 hover:bg-amber-100 text-stone-600 hover:text-amber-800 flex items-center justify-center transition-colors"
+          >
+            <X className="w-3 h-3" strokeWidth={2.5} />
+          </button>
+        </span>
       ) : shortcutHint && !focused ? (
         <kbd className="hidden sm:inline-flex items-center justify-center pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 z-10 px-1.5 py-0.5 rounded-md bg-white border border-stone-200 text-[10px] font-bold text-stone-400 shadow-2xs">
           {shortcutHint}

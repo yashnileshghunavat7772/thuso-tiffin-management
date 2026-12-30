@@ -951,7 +951,14 @@ export default function DailyRegisterPage() {
   const activeMealLabel = MENU_CATEGORY_MAP[selectedMeal]?.label || selectedMeal;
 
   return (
-    <div className="space-y-3.5 sm:space-y-5 pb-36 md:pb-24">
+    <div
+      className={cn(
+        "space-y-3.5 sm:space-y-5",
+        dirtyCount > 0 && filteredRows.length > 2
+          ? "pb-48 md:pb-28"
+          : "pb-20 md:pb-16"
+      )}
+    >
       {/* Header: Title & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div>
@@ -2018,24 +2025,35 @@ export default function DailyRegisterPage() {
         )}
       </div>
 
-      {/* Floating Bottom Save Bar when there are unsaved changes (safe-area aware above bottom nav) */}
+      {/* Save / Discard Bar: inline below filtered results (<= 2 rows) so YES/NO buttons are NEVER covered; slim floating bar on long lists */}
       {dirtyCount > 0 && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5rem)] left-3 right-3 md:bottom-5 md:left-72 md:right-6 z-40">
-          <div className="max-w-4xl mx-auto bg-[#181c24] text-white rounded-2xl px-4 sm:px-6 py-3.5 shadow-2xl border border-stone-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-              <span>
-                <strong className="text-[#e5a93c]">{dirtyCount} unsaved change(s)</strong> for{" "}
-                <strong>{formatDate(selectedDate)}</strong> ({selectedMeal.toUpperCase()}). Save to update Delivery Logs.
+        <div
+          className={cn(
+            filteredRows.length <= 2
+              ? "relative z-20"
+              : "fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.65rem)] left-3 right-3 md:bottom-5 md:left-24 md:right-6 z-40"
+          )}
+        >
+          <div className="max-w-4xl mx-auto bg-[#181c24] text-white rounded-2xl px-3.5 sm:px-5 py-2.5 sm:py-3 shadow-2xl border border-stone-700/90 flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs min-w-0">
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              <span className="truncate sm:whitespace-normal">
+                <strong className="text-[#e5a93c] tabular-nums">{dirtyCount} unsaved</strong>
+                <span className="hidden sm:inline">
+                  {" "}change(s) for <strong>{formatDate(selectedDate)}</strong> ({selectedMeal.toUpperCase()}). Save to update Delivery Logs.
+                </span>
+                <span className="sm:hidden text-stone-300">
+                  {" "}• {selectedMeal.toUpperCase()}
+                </span>
               </span>
             </div>
 
-            <div className="flex items-center gap-2 self-end sm:self-auto">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleDiscardMarks}
                 disabled={saving}
-                className="px-3.5 py-2 rounded-xl border border-stone-600 text-xs font-semibold text-stone-300 hover:bg-stone-800 transition-colors"
+                className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl border border-stone-600 text-[11px] sm:text-xs font-semibold text-stone-300 hover:bg-stone-800 transition-colors"
               >
                 Discard
               </button>
@@ -2043,10 +2061,13 @@ export default function DailyRegisterPage() {
                 type="button"
                 onClick={handleSaveMarks}
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-extrabold text-xs shadow-md transition-all"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-extrabold text-[11px] sm:text-xs shadow-md transition-all whitespace-nowrap"
               >
-                <Save className="w-3.5 h-3.5" />
-                <span>{saving ? "Saving..." : `Save My Marks (${dirtyCount})`}</span>
+                <Save className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">{saving ? "Saving..." : `Save (${dirtyCount})`}</span>
+                <span className="hidden sm:inline">
+                  {saving ? "Saving..." : `Save My Marks (${dirtyCount})`}
+                </span>
               </button>
             </div>
           </div>
