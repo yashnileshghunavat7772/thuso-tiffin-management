@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -54,7 +54,9 @@ export default function MonthlyBillingChecklist({
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const hasLoadedRef = useRef<boolean>(false);
   const [search, setSearch] = useState<string>("");
   const [filter, setFilter] = useState<ChecklistFilter>("all");
   const [confirmPayRowId, setConfirmPayRowId] = useState<string | null>(null);
@@ -62,8 +64,13 @@ export default function MonthlyBillingChecklist({
   const [busyInvoiceId, setBusyInvoiceId] = useState<string | null>(null);
   const [generatingCustomerId, setGeneratingCustomerId] = useState<string | null>(null);
 
-  const loadInvoices = useCallback(async () => {
-    setLoading(true);
+  const loadInvoices = useCallback(async (opts?: { silent?: boolean }) => {
+    const isSilent = Boolean(opts?.silent && hasLoadedRef.current);
+    if (isSilent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await fetch("/api/invoices?status=all", { cache: "no-store" });
@@ -73,15 +80,20 @@ export default function MonthlyBillingChecklist({
       }
       const data = await res.json();
       setInvoices(Array.isArray(data) ? data : []);
+      hasLoadedRef.current = true;
     } catch (err: any) {
       setError(err.message || "Could not load billing checklist");
     } finally {
-      setLoading(false);
+      if (isSilent) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadInvoices();
+    loadInvoices({ silent: hasLoadedRef.current });
   }, [loadInvoices, refreshKey, billingMonth]);
 
   // Exclude catering-only / walk-in anchor accounts from subscriber checklist
@@ -244,7 +256,10 @@ export default function MonthlyBillingChecklist({
         throw new Error(data.error || `Failed to generate bill for ${customer.name}`);
       }
 
-      await loadInvoices();
+      if (data?.id) {
+        setInvoices((prev) => [data as Invoice, ...prev.filter((i) => i.id !== data.id)]);
+      }
+      await loadInvoices({ silent: true });
       onNotify(
         `Generated ${data.invoice_number} for ${customer.name} (${formatCurrency(data.total_amount || 0)})!`
       );
@@ -284,7 +299,7 @@ export default function MonthlyBillingChecklist({
         }
       }
       setConfirmPayRowId(null);
-      await loadInvoices();
+      await loadInvoices({ silent: true });
       onNotify(`${customerName} marked PAID (${method.toUpperCase()}) for ${formatMonthTitle(billingMonth)}!`);
     } catch (err: any) {
       setError(err.message || "Could not mark payment as paid");
@@ -313,7 +328,7 @@ export default function MonthlyBillingChecklist({
         }
       }
       setConfirmRevertRowId(null);
-      await loadInvoices();
+      await loadInvoices({ silent: true });
       onNotify(`${customerName} marked unpaid for ${formatMonthTitle(billingMonth)}.`);
     } catch (err: any) {
       setError(err.message || "Could not update invoice status");
@@ -344,11 +359,11 @@ export default function MonthlyBillingChecklist({
 
           <button
             type="button"
-            onClick={loadInvoices}
-            disabled={loading}
+            onClick={() => loadInvoices({ silent: true })}
+            disabled={loading || refreshing}
             className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-semibold text-stone-700 transition-colors"
           >
-            <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
+            <RefreshCw className={cn("w-3.5 h-3.5", (loading || refreshing) && "animate-spin")} />
             <span>Refresh</span>
           </button>
         </div>
