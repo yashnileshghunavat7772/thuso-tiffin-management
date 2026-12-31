@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   MessageSquare,
@@ -50,6 +51,11 @@ export default function WhatsAppShareModal({
   const [showPreview, setShowPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -60,14 +66,19 @@ export default function WhatsAppShareModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isOpen, onClose]);
 
-  if (!isOpen || !invoice) return null;
+  if (!isOpen || !invoice || !mounted) return null;
 
   const customerName = invoice.customer?.name || "Customer";
   const registeredPhone = invoice.customer?.phone || "";
@@ -143,17 +154,20 @@ export default function WhatsAppShareModal({
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Share Bill on WhatsApp"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-3xl border border-stone-200 shadow-2xl max-w-lg w-full overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-white rounded-3xl border border-stone-200 shadow-2xl max-w-lg w-full overflow-hidden flex flex-col max-h-[90dvh] my-auto"
       >
         {/* Modal Header */}
-        <div className="px-5 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between bg-emerald-50/50">
+        <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between bg-emerald-50/50">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
               <MessageSquare className="w-5 h-5" />
@@ -180,7 +194,7 @@ export default function WhatsAppShareModal({
         </div>
 
         {/* Scrollable Content */}
-        <div className="p-5 sm:p-6 space-y-5 overflow-y-auto">
+        <div className="flex-1 min-h-0 p-5 sm:p-6 space-y-5 overflow-y-auto">
           {/* Format Selection: Text Breakdown vs PDF Document */}
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-2">
@@ -370,7 +384,7 @@ export default function WhatsAppShareModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-5 sm:px-6 py-3 border-t border-stone-100 bg-stone-50 flex items-center justify-between text-xs">
+        <div className="shrink-0 px-5 sm:px-6 py-3 border-t border-stone-100 bg-stone-50 flex items-center justify-between text-xs">
           <span className="text-stone-400 text-[11px]">
             Powered by direct WhatsApp API (wa.me)
           </span>
@@ -382,6 +396,7 @@ export default function WhatsAppShareModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -66,12 +66,12 @@ body {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .animate-fade-up {
-  animation: fadeInUp 0.24s ease-out both;
+  animation: fadeInUp 0.24s ease-out backwards;
 }
 
 @keyframes dropdownPop {
