@@ -34,6 +34,7 @@ import {
 } from "@/lib/billingCycle";
 import { downloadInvoicePdf } from "@/lib/pdfGenerator";
 import WhatsAppShareModal from "@/components/WhatsAppShareModal";
+import MonthlyBillingChecklist from "@/components/MonthlyBillingChecklist";
 import SearchInput from "@/components/ui/SearchInput";
 import AnimatedSelect from "@/components/ui/AnimatedSelect";
 
@@ -854,7 +855,7 @@ export default function BillingEnginePage() {
         </div>
       )}
 
-      <div className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs">
+      <div id="billing-form-card" className="bg-white border border-stone-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs">
         <form onSubmit={handleGenerate} className="space-y-5">
           {/* Customer Selector (Quick & Auto Modes) */}
           {billingMode !== "catering" ? (
@@ -1940,6 +1941,27 @@ export default function BillingEnginePage() {
           </div>
         </form>
       </div>
+
+      {/* Subscriber Monthly Billing Checklist (shown on Auto Monthly Bill tab) */}
+      {billingMode === "auto" && (
+        <MonthlyBillingChecklist
+          customers={customers}
+          billingMonth={billingMonth}
+          selectedCustomerId={selectedCustomerId}
+          refreshKey={generatedInvoice?.id || ""}
+          onSelectCustomerToBill={(customerId) => {
+            setSelectedCustomerId(customerId);
+            setCustomerSearch("");
+            setError(null);
+            if (typeof window !== "undefined") {
+              document
+                .getElementById("billing-form-card")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          }}
+          onNotify={showToast}
+        />
+      )}
 
       <WhatsAppShareModal
         isOpen={shareModalOpen}
