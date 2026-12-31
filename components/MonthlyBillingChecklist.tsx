@@ -13,7 +13,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { Customer, Invoice } from "@/types";
-import { formatCurrency, cn } from "@/lib/utils";
+import { formatCurrency, formatDate, cn } from "@/lib/utils";
 import { formatBillingCycleLabel } from "@/lib/billingCycle";
 import SearchInput from "@/components/ui/SearchInput";
 import { TableRowsSkeleton } from "@/components/ui/Skeleton";
@@ -90,11 +90,23 @@ export default function MonthlyBillingChecklist({
     [customers]
   );
 
-  // Map non-cancelled invoices for the selected billingMonth per customer
+  // Map non-cancelled invoices for the selected billingMonth per customer,
+  // plus track each customer's latest overall bill generation date across all months
   const rows = useMemo(() => {
     const invByCustomer = new Map<string, Invoice[]>();
+    const latestOverallByCustomer = new Map<string, string>();
+    const getBillDateKey = (inv: Invoice) =>
+      String(inv.invoice_date || inv.created_at || "").slice(0, 10);
+
     for (const inv of invoices) {
       if (inv.status === "cancelled") continue;
+      const billDateKey = getBillDateKey(inv);
+      if (billDateKey) {
+        const prev = latestOverallByCustomer.get(inv.customer_id);
+        if (!prev || billDateKey > prev) {
+          latestOverallByCustomer.set(inv.customer_id, billDateKey);
+        }
+      }
       if (String(inv.billing_month || "").slice(0, 7) !== billingMonth) continue;
       const list = invByCustomer.get(inv.customer_id) || [];
       list.push(inv);
@@ -103,10 +115,14 @@ export default function MonthlyBillingChecklist({
 
     return subscribers.map((c) => {
       const custInvs = (invByCustomer.get(c.id) || []).sort((a, b) =>
-        String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        (b.invoice_date || b.created_at || "").localeCompare(
+          a.invoice_date || a.created_at || ""
+        )
       );
       const isGenerated = custInvs.length > 0;
       const latestInvoice = custInvs[0] || null;
+      const latestBillDate = latestInvoice ? getBillDateKey(latestInvoice) : null;
+      const latestOverallBillDate = latestOverallByCustomer.get(c.id) || null;
       const totalBilled = custInvs.reduce((s, i) => s + Number(i.total_amount || 0), 0);
       const totalPaid = custInvs.reduce((s, i) => s + Number(i.paid_amount || 0), 0);
       const totalDue = custInvs.reduce((s, i) => s + Number(i.balance_due || 0), 0);
@@ -124,6 +140,8 @@ export default function MonthlyBillingChecklist({
         customer: c,
         invoices: custInvs,
         latestInvoice,
+        latestBillDate,
+        latestOverallBillDate,
         isGenerated,
         isPaid,
         isPartial,
@@ -462,16 +480,28 @@ export default function MonthlyBillingChecklist({
                               : row.latestInvoice.invoice_number}{" "}
                             • {formatCurrency(row.totalBilled)}
                           </span>
+                          {row.latestBillDate && (
+                            <span className="text-[10px] text-stone-500 font-medium tabular-nums">
+                              Latest bill: {formatDate(row.latestBillDate)}
+                            </span>
+                          )}
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => onSelectCustomerToBill(row.customer.id)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-amber-50 text-stone-600 hover:text-amber-900 border border-stone-200 hover:border-amber-300 text-[11px] font-semibold transition-all"
-                        >
-                          <Circle className="w-3.5 h-3.5 text-stone-300 shrink-0" />
-                          <span>Generate</span>
-                        </button>
+                        <div className="flex flex-col items-start md:items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onSelectCustomerToBill(row.customer.id)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-amber-50 text-stone-600 hover:text-amber-900 border border-stone-200 hover:border-amber-300 text-[11px] font-semibold transition-all"
+                          >
+                            <Circle className="w-3.5 h-3.5 text-stone-300 shrink-0" />
+                            <span>Generate</span>
+                          </button>
+                          {row.latestOverallBillDate && (
+                            <span className="text-[10px] text-stone-400 font-medium tabular-nums">
+                              Last billed: {formatDate(row.latestOverallBillDate)}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
 
