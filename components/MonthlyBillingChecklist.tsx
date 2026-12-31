@@ -11,6 +11,8 @@ import {
   Building2,
   Loader2,
   AlertCircle,
+  Zap,
+  MessageSquare,
 } from "lucide-react";
 import { Customer, Invoice } from "@/types";
 import { formatCurrency, formatDate, cn } from "@/lib/utils";
@@ -37,6 +39,8 @@ export default function MonthlyBillingChecklist({
   selectedCustomerId,
   refreshKey,
   onSelectCustomerToBill,
+  onQuickBillCustomer,
+  onShareInvoice,
   onNotify,
 }: {
   customers: Customer[];
@@ -44,6 +48,8 @@ export default function MonthlyBillingChecklist({
   selectedCustomerId: string;
   refreshKey?: string;
   onSelectCustomerToBill: (customerId: string) => void;
+  onQuickBillCustomer: (customerId: string) => void;
+  onShareInvoice: (invoice: Invoice) => void;
   onNotify: (msg: string) => void;
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -465,15 +471,35 @@ export default function MonthlyBillingChecklist({
                         Bill Generated
                       </span>
                       {row.isGenerated && row.latestInvoice ? (
-                        <div className="flex flex-col items-start md:items-center gap-0.5">
-                          <Link
-                            href={`/admin/invoices/${row.latestInvoice.id}`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold transition-colors"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span>Generated</span>
-                            <ExternalLink className="w-3 h-3 text-emerald-600/80 shrink-0" />
-                          </Link>
+                        <div className="flex flex-col items-start md:items-center gap-1">
+                          <div className="flex flex-wrap items-center md:justify-center gap-1.5">
+                            <Link
+                              href={`/admin/invoices/${row.latestInvoice.id}`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold transition-colors"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>Generated</span>
+                              <ExternalLink className="w-3 h-3 text-emerald-600/80 shrink-0" />
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => onShareInvoice(row.latestInvoice!)}
+                              title={`Share ${row.latestInvoice.invoice_number} on WhatsApp`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#181C24] hover:bg-black text-[#E5A93C] border border-stone-800 text-[11px] font-bold transition-all active:scale-95"
+                            >
+                              <MessageSquare className="w-3 h-3 shrink-0" />
+                              <span>Share</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onQuickBillCustomer(row.customer.id)}
+                              title="Create a Quick Tiffin Bill for this subscriber"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold transition-colors"
+                            >
+                              <Zap className="w-3 h-3 shrink-0" />
+                              <span className="hidden sm:inline">Quick Bill</span>
+                            </button>
+                          </div>
                           <span className="text-[10px] text-stone-500 font-mono tabular-nums">
                             {row.invoices.length > 1
                               ? `${row.invoices.length} bills`
@@ -487,15 +513,25 @@ export default function MonthlyBillingChecklist({
                           )}
                         </div>
                       ) : (
-                        <div className="flex flex-col items-start md:items-center gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => onSelectCustomerToBill(row.customer.id)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-amber-50 text-stone-600 hover:text-amber-900 border border-stone-200 hover:border-amber-300 text-[11px] font-semibold transition-all"
-                          >
-                            <Circle className="w-3.5 h-3.5 text-stone-300 shrink-0" />
-                            <span>Generate</span>
-                          </button>
+                        <div className="flex flex-col items-start md:items-center gap-1">
+                          <div className="flex flex-wrap items-center md:justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onSelectCustomerToBill(row.customer.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-stone-50 text-stone-700 hover:text-stone-950 border border-stone-200 hover:border-stone-300 text-[11px] font-semibold transition-all"
+                            >
+                              <Circle className="w-3 h-3 text-stone-300 shrink-0" />
+                              <span>Auto Bill</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onQuickBillCustomer(row.customer.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold transition-all active:scale-95"
+                            >
+                              <Zap className="w-3 h-3 text-amber-600 shrink-0" />
+                              <span>Quick Bill</span>
+                            </button>
+                          </div>
                           {row.latestOverallBillDate && (
                             <span className="text-[10px] text-stone-400 font-medium tabular-nums">
                               Last billed: {formatDate(row.latestOverallBillDate)}

@@ -101,6 +101,7 @@ export default function BillingEnginePage() {
   const [generatedInvoice, setGeneratedInvoice] = useState<Invoice | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [shareModalMode, setShareModalMode] = useState<"text" | "pdf">("text");
+  const [shareModalInvoice, setShareModalInvoice] = useState<Invoice | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -793,6 +794,7 @@ export default function BillingEnginePage() {
               <button
                 type="button"
                 onClick={() => {
+                  setShareModalInvoice(null);
                   setShareModalMode("text");
                   setShareModalOpen(true);
                 }}
@@ -805,6 +807,7 @@ export default function BillingEnginePage() {
               <button
                 type="button"
                 onClick={() => {
+                  setShareModalInvoice(null);
                   setShareModalMode("pdf");
                   setShareModalOpen(true);
                 }}
@@ -1942,14 +1945,16 @@ export default function BillingEnginePage() {
         </form>
       </div>
 
-      {/* Subscriber Monthly Billing Checklist (shown on Auto Monthly Bill tab) */}
-      {billingMode === "auto" && (
+      {/* Subscriber Monthly Billing Checklist (shown on Auto & Quick Bill tabs) */}
+      {(billingMode === "auto" || billingMode === "quick") && (
         <MonthlyBillingChecklist
           customers={customers}
           billingMonth={billingMonth}
           selectedCustomerId={selectedCustomerId}
           refreshKey={generatedInvoice?.id || ""}
           onSelectCustomerToBill={(customerId) => {
+            setBillingMode("auto");
+            if (orderType === "Catering Order") setOrderType("Daily Tiffin");
             setSelectedCustomerId(customerId);
             setCustomerSearch("");
             setError(null);
@@ -1959,14 +1964,35 @@ export default function BillingEnginePage() {
                 ?.scrollIntoView({ behavior: "smooth", block: "start" });
             }
           }}
+          onQuickBillCustomer={(customerId) => {
+            setBillingMode("quick");
+            if (orderType === "Catering Order") setOrderType("Daily Tiffin");
+            setSelectedCustomerId(customerId);
+            setCustomerSearch("");
+            setError(null);
+            if (typeof window !== "undefined") {
+              document
+                .getElementById("billing-form-card")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          }}
+          onShareInvoice={(inv) => {
+            const cust = customers.find((c) => c.id === inv.customer_id);
+            setShareModalInvoice(inv.customer ? inv : { ...inv, customer: cust });
+            setShareModalMode("text");
+            setShareModalOpen(true);
+          }}
           onNotify={showToast}
         />
       )}
 
       <WhatsAppShareModal
         isOpen={shareModalOpen}
-        onClose={() => setShareModalOpen(false)}
-        invoice={generatedInvoice}
+        onClose={() => {
+          setShareModalOpen(false);
+          setShareModalInvoice(null);
+        }}
+        invoice={shareModalInvoice || generatedInvoice}
         initialMode={shareModalMode}
         settings={settings}
         onNotify={showToast}
