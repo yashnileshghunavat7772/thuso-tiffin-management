@@ -15,8 +15,8 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { Customer, Invoice } from "@/types";
-import { formatCurrency, formatDate, cn } from "@/lib/utils";
-import { formatBillingCycleLabel } from "@/lib/billingCycle";
+import { formatCurrency, formatDate, getTodayDateIST, cn } from "@/lib/utils";
+import { computeBillingPeriod, formatBillingCycleLabel } from "@/lib/billingCycle";
 import SearchInput from "@/components/ui/SearchInput";
 import { TableRowsSkeleton } from "@/components/ui/Skeleton";
 
@@ -60,6 +60,7 @@ export default function MonthlyBillingChecklist({
   const [confirmPayRowId, setConfirmPayRowId] = useState<string | null>(null);
   const [confirmRevertRowId, setConfirmRevertRowId] = useState<string | null>(null);
   const [busyInvoiceId, setBusyInvoiceId] = useState<string | null>(null);
+  const [generatingCustomerId, setGeneratingCustomerId] = useState<string | null>(null);
 
   const loadInvoices = useCallback(async () => {
     setLoading(true);
@@ -200,6 +201,59 @@ export default function MonthlyBillingChecklist({
       );
     });
   }, [rows, filter, search]);
+
+  const handleDirectGenerateMonthlyBill = async (customer: Customer) => {
+    setGeneratingCustomerId(customer.id);
+    setError(null);
+    try {
+      const isCorp = customer.customer_type === "corporate";
+      const todayIso = getTodayDateIST();
+      const computed = isCorp
+        ? computeBillingPeriod({
+            billingCycle: customer.billing_cycle || "monthly",
+            billingCycleDay: customer.billing_cycle_day || 1,
+            billingMonth:
+              customer.billing_cycle === "weekly" ? undefined : billingMonth,
+            referenceDate: todayIso,
+          })
+        : computeBillingPeriod({
+            billingCycle: "monthly",
+            billingMonth,
+          });
+
+      const res = await fetch("/api/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId: customer.id,
+          billingMonth: computed.billingMonth,
+          periodStart: computed.periodStart,
+          periodEnd: computed.periodEnd,
+          invoiceDate: todayIso,
+          mode: "auto",
+          orderType: "Daily Tiffin",
+          discount: 0,
+          deliveryCharges: 0,
+          gstPercent: 0,
+          advancePaid: 0,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to generate bill for ${customer.name}`);
+      }
+
+      await loadInvoices();
+      onNotify(
+        `Generated ${data.invoice_number} for ${customer.name} (${formatCurrency(data.total_amount || 0)})!`
+      );
+    } catch (err: any) {
+      setError(err.message || `Could not generate bill for ${customer.name}`);
+    } finally {
+      setGeneratingCustomerId(null);
+    }
+  };
 
   const handleMarkPaid = async (
     targetInvs: Invoice[],
@@ -419,6 +473,7 @@ export default function MonthlyBillingChecklist({
             const isBusy =
               busyInvoiceId !== null &&
               row.invoices.some((i) => i.id === busyInvoiceId);
+            const isGenerating = generatingCustomerId === row.customer.id;
             const showPayConfirm = confirmPayRowId === row.customer.id;
             const showRevertConfirm = confirmRevertRowId === row.customer.id;
 
@@ -517,19 +572,35 @@ export default function MonthlyBillingChecklist({
                           <div className="flex flex-wrap items-center md:justify-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => onSelectCustomerToBill(row.customer.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-stone-50 text-stone-700 hover:text-stone-950 border border-stone-200 hover:border-stone-300 text-[11px] font-semibold transition-all"
+                              disabled={isGenerating}
+                              onClick={() => handleDirectGenerateMonthlyBill(row.customer)}
+                              title="Directly generate monthly bill (no discount or delivery charges)"
+                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-600 hover:bg-amber-700 text-white shadow-sm shadow-amber-600/25 text-[11px] font-bold transition-all active:scale-95 disabled:opacity-60"
                             >
-                              <Circle className="w-3 h-3 text-stone-300 shrink-0" />
-                              <span>Auto Bill</span>
+                              {isGenerating ? (
+                                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                              ) : (
+                                <Zap className="w-3 h-3 shrink-0" />
+                              )}
+                              <span>{isGenerating ? "Generating..." : "Generate Bill"}</span>
                             </button>
                             <button
                               type="button"
+                              disabled={isGenerating}
                               onClick={() => onQuickBillCustomer(row.customer.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold transition-all active:scale-95"
+                              title="Open Quick Tiffin Bill form at top (for manual count, discount or delivery)"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-semibold transition-all disabled:opacity-60"
                             >
-                              <Zap className="w-3 h-3 text-amber-600 shrink-0" />
                               <span>Quick Bill</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isGenerating}
+                              onClick={() => onSelectCustomerToBill(row.customer.id)}
+                              title="Open Auto Bill form at top (to add discount, delivery or GST)"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white hover:bg-stone-50 text-stone-500 hover:text-stone-900 border border-stone-200 text-[10px] font-semibold transition-all disabled:opacity-60"
+                            >
+                              <span>Options</span>
                             </button>
                           </div>
                           {row.latestOverallBillDate && (
